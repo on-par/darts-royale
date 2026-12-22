@@ -57,3 +57,7 @@ Suggested reading order for a first pass: 00, 01, 05, 11, 12.
 - **No real toy brands.** The game uses original names and original blaster designs. Brand names of real toy makers are not used anywhere in the product or its marketing.
 - **Facts have a date.** Engine features, prices, and laws were researched on 2026-12-22 and many came from secondary sources. Re-verify before relying on them.
 - **Nothing here is legal advice.**
+
+## License
+
+[MIT](LICENSE)
