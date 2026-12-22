@@ -1,0 +1,59 @@
+# Darts Royale
+
+*Working title.* A free-to-play multiplayer battle royale fought with foam blasters that fire darts, balls, and discs. First or third person. iOS first, with a browser version and later PC and consoles.
+
+**This repository currently contains planning documents only. There is no code yet.**
+
+## The game in brief
+
+- **Sixty Contenders** launch into the seaside town of Marlow Point, which has been handed over to the world's biggest foam blaster game.
+- **Nobody dies.** Players wear tag vests and get *tagged out*.
+- **Projectiles are slow and visible.** You dodge darts, bank foam balls off walls, and curve discs around cover.
+- **Ammo is physical.** Spent darts lie on the ground for anyone to pick up.
+- **Blasters are toys with mechanisms:** springs to prime, flywheels to rev, tanks to pump. Find mods in the match; customize the look outside it.
+- **A shrinking wall of sprinklers** ("the Soak") forces everyone together.
+- **A firing range** teaches new players and lets anyone practice with any blaster.
+- **Cosmetic-only monetization.** Nothing that affects a match is sold. No loot boxes.
+
+## Three things to know before reading further
+
+1. **The graphics goal has been reframed.** The starting ambition was GTA V or GTA VI quality. Research shows that is not achievable on iPhone or in a browser for a large-lobby multiplayer game. The plan commits instead to the best-looking *stylized* shooter on mobile, with a higher ceiling on PC and console later. See [05 — Art Direction](docs/05-art-direction.md).
+2. **Recommended engine: Unreal Engine 5, native iOS first.** The browser is a secondary target whose viability must be tested early. See [07 — Technical Architecture](docs/07-technical-architecture.md).
+3. **This is a very large project.** The roadmap is staged so each step produces something playable and ends with a decision to continue. See [11 — Production Roadmap](docs/11-production-roadmap.md).
+
+## Documents
+
+| # | Document | Contents |
+|---|---|---|
+| 00 | [Vision](docs/00-vision.md) | Pitch, audience, what "AAA quality" means here, platforms |
+| 01 | [Game Design](docs/01-game-design.md) | Pillars, match flow, combat model, loot, modes, progression, controls |
+| 02 | [Blasters and Ammo](docs/02-blasters-and-ammo.md) | Ammo families, mechanisms, launch roster, gadgets, mods, balance |
+| 03 | [World and Story](docs/03-world-and-story.md) | Premise, tone, the map, characters, first-year season arc |
+| 04 | [Firing Range](docs/04-firing-range.md) | Training areas, onboarding, drills |
+| 05 | [Art Direction and Graphics](docs/05-art-direction.md) | Visual target, platform tiers, readability rules |
+| 06 | [Audio and Music](docs/06-audio.md) | Sound design, voice, music |
+| 07 | [Technical Architecture](docs/07-technical-architecture.md) | Engine comparison and choice, platform targets, player counts, browser spike |
+| 08 | [Networking and Backend](docs/08-networking-and-backend.md) | Projectile netcode, hosting, backend services, anti-cheat, chat |
+| 09 | [Customization and Monetization](docs/09-customization-and-monetization.md) | Skins, paint bench, season pass, platform fees |
+| 10 | [Legal, Safety, and Compliance](docs/10-legal-safety-compliance.md) | Trademarks, age ratings, children's privacy, moderation |
+| 11 | [Production Roadmap](docs/11-production-roadmap.md) | Stages, team, smaller paths, next steps |
+| 12 | [Risks and Open Questions](docs/12-risks-and-open-questions.md) | Decisions made, risk register, questions to answer |
+| 13 | [Research Notes and Sources](docs/13-research-notes.md) | Findings, confidence levels, links, and what was not verified |
+
+Suggested reading order for a first pass: 00, 01, 05, 11, 12.
+
+## Status
+
+| Item | State |
+|---|---|
+| Concept documentation | Draft v0.1 |
+| Name | Working title; needs trademark clearance |
+| Engine | Recommended, not yet confirmed by prototype |
+| Code | None |
+| Next milestone | Firing range prototype |
+
+## Important notes
+
+- **No real toy brands.** The game uses original names and original blaster designs. Brand names of real toy makers are not used anywhere in the product or its marketing.
+- **Facts have a date.** Engine features, prices, and laws were researched on 2026-12-22 and many came from secondary sources. Re-verify before relying on them.
+- **Nothing here is legal advice.**
