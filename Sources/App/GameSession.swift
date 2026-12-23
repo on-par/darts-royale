@@ -67,7 +67,9 @@ final class GameSession: NSObject, PipelineSource {
     private var h = HUDState(), nextID = 0
     private var finishTimer: Float = -1, captionUntil: Double = 0, noticeUntil: Double = 0, chronoUntil: Double = 0
     private var spectate: Int?
-    private var paused = false
+    private var paused = false, ended = false
+    /// Held behind the loading card: everything is drawn, but the match clock waits.
+    var held = true
     private let speech = AVSpeechSynthesizer()
     private let paint: Paint
     private let arms: ViewArms
@@ -106,7 +108,7 @@ final class GameSession: NSObject, PipelineSource {
     func setPaused(_ p: Bool) { DispatchQueue.main.async { self.hud.paused = p }; paused = p; touch.clear(); if p { audio.listen(pos: camPos, yaw: yaw, whine: 0, others: [], soak: 0, sea: 0) } }
     func toggleCamera() { firstPerson.toggle() }
     func fastForward(_ s: Float) { for _ in 0..<Int(s * 60) { match.step(player: Command()); if match.ended || match.player.life == .out && match.mode.isRoyale { break }; match.events.removeAll() }; yaw = match.player.yaw }
-    func end() { gyro.set(false); speech.stopSpeaking(at: .immediate); world.root.removeFromParentNode(); audio.listen(pos: .zero, yaw: 0, whine: 0, others: [], soak: 0, sea: 0) }
+    func end() { ended = true; gyro.set(false); speech.stopSpeaking(at: .immediate); world.root.removeFromParentNode(); audio.listen(pos: .zero, yaw: 0, whine: 0, others: [], soak: 0, sea: 0) }
 
     // MARK: Frame
 
@@ -125,17 +127,17 @@ final class GameSession: NSObject, PipelineSource {
         let dt = Float(min(0.1, t - last)); last = t
         SCNTransaction.begin(); SCNTransaction.animationDuration = 0
         defer { SCNTransaction.commit() }
-        if paused { return }
+        if paused || ended { return }
         clock += Double(dt)
         let me = match.player
         #if targetEnvironment(simulator)
         pilot?.drive(match, self, aim: aimPoint(), dt: dt)
         #endif
-        var cmd = readInput(dt)
+        var cmd = held ? Command() : readInput(dt)
         if me.bot != nil { yaw += wrapAngle(me.yaw - yaw) * min(1, dt * 14); pitch += (me.pitch - pitch) * min(1, dt * 14) }
         placeCamera(dt, 0)
         cmd.yaw = yaw; cmd.pitch = pitch; cmd.aimPoint = aimPoint()
-        acc += dt
+        acc = held ? 0 : acc + dt
         var steps = 0
         while acc >= Match.dt && steps < 6 {
             match.step(player: cmd); acc -= Match.dt; steps += 1
@@ -147,12 +149,10 @@ final class GameSession: NSObject, PipelineSource {
         placeCamera(dt, alpha)
         renderer.hidePlayer = firstPerson && spectate == nil && me.life == .active && !watchingBot
         updateViewmodel(dt)
-        if viewmodel.isHidden { renderer.barrel = nil } else {
-            let tip = vmBlaster.simdConvertPosition(BlasterModel.muzzle(me.blaster) * 1.12, to: nil), aim = cmd.aimPoint ?? camPos
-            renderer.barrel = MatchRenderer.Barrel(tip: tip, range: simd_length(aim - me.eye))
-        }
+        renderer.barrel = viewmodel.isHidden ? nil : vmBlaster.simdConvertPosition(BlasterModel.muzzle(me.blaster) * 1.12, to: nil)
+        renderer.range = simd_length((cmd.aimPoint ?? camPos) - me.eye)
         renderer.update(dt: dt, alpha: alpha, camera: camPos)
-        world.update(match.time)
+        world.update(dt, in: scene)
         updateSound()
         if t - hudAt > 1.0 / 30 { hudAt = t; publish() }
         if finishTimer > 0 { finishTimer -= dt; if finishTimer <= 0 { DispatchQueue.main.async { self.hud.finished = true; self.onFinished?() } } }

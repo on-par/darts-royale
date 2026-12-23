@@ -18,7 +18,7 @@ final class YardRenderer {
         game = g; sets = g.yards.map(YardSet.init)
         for v in sets { v.root.isHidden = true; root.addChildNode(v.root) }
         let s = SCNSphere(radius: 1); s.segmentCount = 10; s.materials = [idle]
-        for _ in 0..<130 { let n = SCNNode(geometry: s); n.castsShadow = false; n.isHidden = true; dots.append(n); root.addChildNode(n) }
+        for _ in 0..<140 { let n = SCNNode(geometry: s); n.castsShadow = false; n.isHidden = true; dots.append(n); root.addChildNode(n) }
         let r = SCNTorus(ringRadius: 1, pipeRadius: 0.14); r.ringSegmentCount = 24; r.pipeSegmentCount = 6; r.materials = [live]
         for _ in 0..<6 { let n = SCNNode(geometry: r); n.castsShadow = false; n.isHidden = true; rings.append(n); root.addChildNode(n) }
         let c = SCNTorus(ringRadius: 0.55, pipeRadius: 0.035); c.ringSegmentCount = 36; c.materials = [live]; spotRing.geometry = c; spotRing.castsShadow = false; root.addChildNode(spotRing)
@@ -27,12 +27,12 @@ final class YardRenderer {
     func popped(_ i: Int) { here.popped(i) }
     var movers: [Mover] { here.movers }
 
-    func update(_ m: Match, dt: Float, camera: V3) {
+    func update(_ m: Match, dt: Float, camera: V3, ease: MatchRenderer.Ease?) {
         if shown != game.stop { shown = game.stop; for (i, v) in sets.enumerated() { v.root.isHidden = i != shown }; ghostOf = nil; ghost.geometry = nil }
         here.update(m.time, dt: dt)
         spotRing.isHidden = game.call == nil || game.phase == .over
         if let c = game.call { spotRing.simdPosition = c.spot + V3(0, 0.04, 0) }
-        line(m, camera)
+        line(m, camera, ease)
         // A matcher sees the called path for a moment, then has to remember it
         if let c = game.call, ghostOf != c.path.last {
             ghostOf = c.path.last
@@ -44,7 +44,7 @@ final class YardRenderer {
     }
 
     /// Planning shows the whole path. When it counts you see it only as far as the first thing it touches.
-    private func line(_ m: Match, _ camera: V3) {
+    private func line(_ m: Match, _ camera: V3, _ ease: MatchRenderer.Ease?) {
         var n = 0, r = 0
         defer { for i in n..<dots.count { dots[i].isHidden = true }; for i in r..<rings.count { rings[i].isHidden = true } }
         let planning = game.phase == .plan, bot = m.player.bot != nil
@@ -52,13 +52,15 @@ final class YardRenderer {
         let whole = planning || game.line == .long
         let last = whole ? t.points.count - 1 : t.bounces.first ?? t.points.count - 1, reach: Float = whole ? 200 : 11
         dots[0].geometry?.materials = [planning ? (game.problem == nil ? ready : idle) : live]
-        var walked: Float = 0, next: Float = 1.3, i = 1
+        // Leaves the barrel you see, along the same path the foam will be drawn on
+        func at(_ i: Int) -> V3 { ease.map { t.points[i] + $0.at(Float(i) * Match.dt) } ?? t.points[i] }
+        var walked: Float = 0, next: Float = 0.12, i = 1
         while i <= last && n < dots.count && walked < reach {
-            let a = t.points[i - 1], b = t.points[i], d = simd_length(b - a)
+            let a = at(i - 1), b = at(i), d = simd_length(b - a)
             while next <= walked + d && n < dots.count && next < reach {
                 let p = a + (b - a) * ((next - walked) / max(d, 1e-4)), node = dots[n]
-                node.isHidden = false; node.simdPosition = p; node.simdScale = V3(repeating: clampf(simd_length(p - camera) * 0.0062, 0.022, 0.16))
-                n += 1; next += 0.62
+                node.isHidden = false; node.simdPosition = p; node.simdScale = V3(repeating: clampf(simd_length(p - camera) * 0.0062, 0.006, 0.16))
+                n += 1; next += min(0.62, 0.1 + next * 0.22)      // close together at the barrel
             }
             walked += d; i += 1
         }

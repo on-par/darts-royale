@@ -20,6 +20,19 @@ final class PipelineView: UIView {
     private var metal: CAMetalLayer { layer as! CAMetalLayer }
     weak var source: PipelineSource?
     var quality = Quality.high { didSet { if quality != oldValue { setNeedsLayout() } } }
+    /// Called once on the main thread when frames are flowing smoothly, so whatever covers the view can go.
+    var onReady: (() -> Void)?
+    private var firstDraw: CFTimeInterval = 0, lastDraw: CFTimeInterval = 0, smoothRun = 0, ready = false
+    /// The first frames build shaders and upload meshes, which can take a second. Wait for a run of quick ones, but never for ever.
+    private func checkReady() {
+        guard !ready else { return }
+        let now = CACurrentMediaTime()
+        if firstDraw == 0 { firstDraw = now } else { smoothRun = now - lastDraw < 0.06 ? smoothRun + 1 : 0 }
+        lastDraw = now
+        guard now - firstDraw > 0.5 && smoothRun >= 8 || now - firstDraw > 5 else { return }
+        ready = true
+        DispatchQueue.main.async { [weak self] in self?.onReady?(); self?.onReady = nil }
+    }
     var fps = 60 { didSet { link?.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: Float(fps), preferred: Float(fps)) } }
     private let renderer: SCNRenderer, eye = SCNNode(), eyeCamera = SCNCamera(), camera: SCNNode
     private var link: CADisplayLink?, thread: Thread?, started: CFTimeInterval = 0
@@ -168,6 +181,7 @@ final class PipelineView: UIView {
         cb.addCompletedHandler { [weak self] b in gate.signal(); let ms = Float((b.gpuEndTime - b.gpuStartTime) * 1000); self?.measured(ms) }
         cb.commit()
         fresh = false; flip.toggle(); index += 1
+        checkReady()
         let t6 = CACurrentMediaTime(), now5 = SIMD8<Double>(t1 - t0, t2 - t1, t3 - t2, t4 - t3, t5 - t4, t6 - t5, 0, 0) * 1000; cpu += (now5 - cpu) * 0.03
         if fpsNow.count > 239 { fpsNow.removeFirst() }; fpsNow.append(now)
         adjust()

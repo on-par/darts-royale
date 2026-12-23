@@ -190,7 +190,12 @@ final class WorldRenderer {
     var movers: [Mover] { wheel.map { w in [Mover(w, .zero, V3(12, 12, 1.7))] } ?? [] }
     var hasSea: Bool { map.extent > 100 }
 
-    func update(_ t: Float) {
+    /// The town keeps its own time, so nothing jumps between the menu and a match, or leaps ahead after a slow frame.
+    /// Two screens can overlap for a moment while one replaces the other; only the one that holds the town turns it.
+    private var t: Float = 0
+    func update(_ dt: Float, in scene: SCNScene) {
+        guard root.parent === scene.rootNode else { return }
+        t += min(dt, 0.05)
         if let w = wheel {
             let a = t * 0.13
             w.simdOrientation = simd_quatf(angle: a, axis: V3(0, 0, 1))

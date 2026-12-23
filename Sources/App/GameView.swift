@@ -10,7 +10,7 @@ struct GameView: View {
     @State private var inSettings = false
     var body: some View {
         ZStack {
-            Stage(session: session, pad: pad.controller != nil, active: !hud.paused && app.results == nil).ignoresSafeArea()
+            Stage(session: session, pad: pad.controller != nil, active: !hud.paused && app.results == nil, ready: { [weak app, weak session] in if let session { app?.ready(session) } }).ignoresSafeArea()
             HUDView(session: session, model: hud, pad: pad.controller != nil).opacity(hud.paused || app.results != nil ? 0 : 1)
             if let r = app.results { ResultsView(r: r).transition(.move(edge: .bottom).combined(with: .opacity)) }
             else if !hud.paused, let c = hud.s.call, let n = c.passTo { PassCard(session: session, name: n, why: c.passWhy) }
@@ -44,7 +44,7 @@ struct PauseView: View {
 /// The rendered scene plus the UIKit touch layer.
 struct Stage: UIViewRepresentable {
     let session: GameSession
-    let pad: Bool, active: Bool
+    let pad: Bool, active: Bool, ready: () -> Void
     final class Host: UIView {
         let scn: PipelineView, touch: TouchLayer; private let session: GameSession
         init(_ s: GameSession) {
@@ -56,7 +56,7 @@ struct Stage: UIViewRepresentable {
         override func layoutSubviews() { super.layoutSubviews(); scn.frame = bounds; touch.frame = bounds; session.viewSize = bounds.size }
     }
     func makeUIView(context: Context) -> Host {
-        let h = Host(session)
+        let h = Host(session); h.scn.onReady = ready
         h.touch.onPause = { [weak session] in session?.setPaused(true) }; h.touch.onCamera = { [weak session] in session?.toggleCamera() }
         session.touchFeedback = { [weak h] use, aim in h?.touch.useVisible = use; h?.touch.aimToggled = aim }
         return h
