@@ -2,6 +2,19 @@
 
 > Status: draft v0.1, researched 2026-12-22. Prices and vendor status change; re-check vendor pages before budgeting. Sources and confidence levels are in [13 — Research Notes](13-research-notes.md).
 
+## What the prototype does today: two devices, no server
+
+`Play together` lets two people in one room play a 1v1 Brawl or Call Your Shot.
+
+- **Finding each other.** Bonjour over the local network, or directly between the devices when there is no Wi-Fi router (`Sources/Core/Link.swift`). iOS asks for Local Network permission the first time.
+- **Lockstep.** Both devices run the whole match from the same seed and send each other only their inputs, over UDP (`Sources/Core/Lockstep.swift`). A tick is played once both inputs are in. Your own input is played 3 to 9 ticks late (50 to 150 ms) to hide the network; the delay adjusts itself. Looking around is never delayed.
+- **What this asks of the simulation.** Everything in `Sources/Core` must give the same answer on both devices. So: use the match's own `rng`, never iterate a `Set` or `Dictionary` where the order matters, never read `Match.me` or `Match.seat` to decide what happens, and use the maths in `Exact.swift`, which does not depend on the iOS version. The devices compare a fingerprint twice a second and stop if they differ.
+- **Both devices need the same build.** Different versions refuse to connect.
+- **Limits.** Two people, no bots, and no protection from a modified app: each side trusts the other's inputs, and each knows everything in the match.
+- **Over the internet.** Not built. The nearest step without running servers is Apple's Game Center real-time matches, which would carry the same packets.
+
+Everything below is the plan for the full game.
+
 ## Principles
 
 1. **The server decides everything that matters.** Movement, firing, projectile flight, hits, pickups, and inventory are authoritative on dedicated servers. Clients predict; servers rule.

@@ -76,7 +76,8 @@ HORSE from basketball, played with foam in a yard full of things to bank off.
 
 ### Setup
 
-- One to four people share one device. Add up to two bots. A person playing alone always has at least one bot.
+- Two people can play on two devices in the same room (**Play together**). Nobody passes anything: you watch the other person's turn on your own screen.
+- Or one to four people share one device. Add up to two bots. A person playing alone always has at least one bot.
 - Everyone has the same four blasters: **Gumball** (balls, which bank), **Skimmer** (discs, which bend), **Pocket Popper** (darts, which fly nearly straight) and **Double Dip** (jumbo darts, which lob).
 - Choose **where**: a tour of all four yards, or stay in one.
 - Choose whether to play with **twists**.
