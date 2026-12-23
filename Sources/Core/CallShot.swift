@@ -69,6 +69,7 @@ final class CallShot {
     fileprivate(set) var history: [(seat: Int, route: ShotRoute, made: Bool, matching: Bool, text: String)] = []
     fileprivate var used: Set<String> = [], queue: [Int] = [], someoneMissed = false, run = 0, turns = 0
     fileprivate var holder: Int?                        // which person has the device
+    fileprivate var letGo = false                       // a trigger held since before this turn does not count until it is released
     fileprivate var last = Command(), shot: Projectile?
     fileprivate var brain = CallBrain(), popped: [Int: Float] = [:], lastTwist: CallTwist?
     var active: [Int] { seats.indices.filter { seats[$0].letters < rules.word.count } }
@@ -96,9 +97,10 @@ extension Match {
         call = CallShot(r, stops.map { CallYard($0, terrain: world.terrain) })
         world.dynamic = call.yard.colliders
         var names = Lines.names
-        for i in 0..<max(2, r.humans + r.bots) {
-            let bot = i >= r.humans || r.playerBots
-            let n = !bot ? (i == 0 ? config.playerName : "Player \(i + 1)") : names.remove(at: rng.int(names.count))
+        let people = config.online ? config.players.count : r.humans
+        for i in 0..<max(2, people + (config.online ? 0 : r.bots)) {
+            let bot = i >= people || r.playerBots
+            let n = !bot ? (config.online ? config.players[i].name : i == 0 ? config.playerName : "Player \(i + 1)") : names.remove(at: rng.int(names.count))
             let c = Contender(id: i, name: n, team: i, isPlayer: !bot)
             c.infinite = true; c.outfit = i * 5 + 2
             c.hands = kit
@@ -131,12 +133,12 @@ extension Match {
         let c = contenders[seat]
         c.crouching = false; c.vel = .zero; c.onGround = true; c.reloading = 0; c.switching = 0; c.bend = 0; c.aiming = false
         c.hands = kit; c.active = min(c.active, c.hands.count - 1)
-        g.preview = nil; g.shot = nil; g.flown = ShotRoute(); g.nearest = 99; g.last = Command(); g.last.fire = true; g.last.interact = true
+        g.preview = nil; g.shot = nil; g.flown = ShotRoute(); g.nearest = 99; g.last = Command(); g.last.fire = true; g.last.interact = true; g.letGo = true
     }
-    /// Passing the device only matters when somebody else was holding it.
+    /// Passing the device only matters when somebody else was holding it, and when there is only one.
     private func handOver(_ then: CallShot.Phase) {
         let g = call!
-        let someone = !g.seats[g.up].bot, others = g.seats.filter { !$0.bot }.count > 1
+        let someone = !g.seats[g.up].bot && !config.online, others = g.seats.filter { !$0.bot }.count > 1
         if someone && others && g.holder != g.up { g.phase = .pass } else { g.phase = then; startClock() }
         if someone { g.holder = g.up }
         emit(.stepUp(g.up))
@@ -229,8 +231,8 @@ extension Match {
                           bounces: f.bounces + b.info.bounceBonus, curve: callCurve(c), life: f.life, origin: m)
     }
 
-    func stepCall(_ human: Command, _ dt: Float) {
-        let g = call!, c = contenders[g.up], bot = g.seats[g.up].bot
+    func stepCall(_ dt: Float) {
+        let g = call!, c = contenders[g.up], bot = g.seats[g.up].bot, human = input(g.up), was = g.up
         for o in contenders { o.prevPos = o.pos }
         var cmd = bot ? botCall(c, dt) : human
         let pressed = cmd.interact && !g.last.interact
@@ -247,7 +249,7 @@ extension Match {
             }
             cmd.sprint = false; cmd.crouch = false; cmd.jump = false; cmd.roll = false; cmd.gadget = false; cmd.snack = false; cmd.melee = false; cmd.interact = false; cmd.nextGadget = false; cmd.reload = false
             if g.phase == .attempt { cmd.swap = false; cmd.select = nil }
-            if g.last.fire { cmd.fire = cmd.fire && !(c.last.fire == false) }      // a trigger still held from before does not count
+            if !cmd.fire { g.letGo = false } else if g.letGo { cmd.fire = false }
             let before = projectiles.count
             c.hands[c.active].charge = 1        // flywheels are already up to speed: a tap is a shot
             stepContender(c, cmd, dt); c.last = cmd
@@ -267,6 +269,7 @@ extension Match {
             if g.timer <= 0 { settle() }
         }
         g.last = cmd; g.last.interact = human.interact && !bot
+        if g.up != was && config.online { g.last.interact = input(g.up).interact }      // the next person may be leaning on the button too
         flyCalled()
     }
 

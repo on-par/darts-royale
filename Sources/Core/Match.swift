@@ -31,12 +31,27 @@ struct MatchConfig {
     var arena = 0              // Brawl arena
     var playerIsBot = false    // attract mode and soak tests
     var call = CallRules()
+    /// Two people on two devices, in seat order. Both devices build the same match; only `seat` differs.
+    var players: [PlayerCard] = []
+    var seat = 0
+    var online: Bool { players.count > 1 }
 }
+/// Who is coming to play, as the other device needs to know them.
+struct PlayerCard: Equatable { var name: String, loadout = 6 }
 
 final class Match {
     static let dt: Float = 1 / 60
-    /// Whose eyes and hands the device has. Always 0, except in Call Your Shot where the turn goes round.
+    /// Whose eyes the device has. The owner's, except in Call Your Shot where the turn goes round.
+    /// Never let the simulation depend on it: it is not the same on two devices playing together.
     var me = 0
+    /// Which contender the owner of this device is. Always 0 unless two devices are playing together.
+    var seat: Int { config.seat }
+    var owner: Contender { contenders[seat] }
+    /// The eyes belong to someone holding this device, not to a bot or to a friend across the room.
+    var yours: Bool { player.bot == nil && (!config.online || me == seat) }
+    private var inputs: [Command] = []
+    /// This tick's command for a person. On one device whoever is up gets it.
+    func input(_ id: Int) -> Command { inputs.count == 1 ? inputs[0] : inputs.indices.contains(id) ? inputs[id] : Command() }
 
     let config: MatchConfig
     let map: WorldMap
@@ -79,6 +94,7 @@ final class Match {
         case .range: setupRange()
         case .callShot: setupCall()
         }
+        if config.mode != .callShot { me = config.seat }
     }
 
     func newID() -> Int { nextID += 1; return nextID }
@@ -127,14 +143,17 @@ final class Match {
         ("Cul-de-Sac", V3(-94, 0, -80), 46), ("Old Town", V3(0, 0, 0), 48), ("Harbor Yard", V3(112, 0, 80), 40), ("Toy Works", V3(108, 0, -32), 38),
     ]
     private func setupBrawl() {
-        addContenders(12) { $0 % 2 }
-        let a = Match.arenas[config.arena % Match.arenas.count]
+        if config.online {
+            for (i, p) in config.players.enumerated() { contenders.append(Contender(id: i, name: p.name, team: i, isPlayer: true)) }
+        } else { addContenders(12) { $0 % 2 } }
+        var a = Match.arenas[config.arena % Match.arenas.count]
+        if config.online { a.radius *= 0.7 }       // two people should not have to go looking for each other
         soak.center = V2(a.center.x, a.center.z); soak.radius = a.radius; soak.nextCenter = soak.center; soak.nextRadius = a.radius
         soak.finished = true; soak.dps = 14
         for s in map.loot where soak.contains(s.pos, margin: 3) && rng.chance(0.5) { spawnLoot(at: s.pos, quality: s.quality) }
         for c in map.chests where soak.contains(c, margin: 3) { chests.append(Chest(id: newID(), pos: c, kind: .toy)) }
         for c in contenders { spawnBrawler(c) }
-        say("Lou", "First to thirty tags. Keep it friendly. Keep it loud.", force: true)
+        say("Lou", config.online ? "One against one, first to ten tags. Keep it friendly." : "First to thirty tags. Keep it friendly. Keep it loud.", force: true)
     }
 
     func spawnBrawler(_ c: Contender) {
@@ -153,7 +172,7 @@ final class Match {
         c.pos = best; c.prevPos = best; c.vel = .zero; c.life = .active; c.vest = 100; c.padding = 50
         c.yaw = yawPitch(ctr - best).yaw; c.pitch = 0
         let pool = Arsenal.all.filter { $0.weight > 2 }.map(\.id)
-        c.hands = [Blaster(0, tier: 1), Blaster(c.isPlayer ? config.loadout : rng.pick(pool), tier: 1), Blaster(rng.pick(pool), tier: 1)]
+        c.hands = [Blaster(0, tier: 1), Blaster(c.isPlayer ? (config.online ? config.players[c.id].loadout : config.loadout) : rng.pick(pool), tier: 1), Blaster(rng.pick(pool), tier: 1)]
         c.active = 1; c.reloading = 0; c.eating = nil; c.switching = 0
         for f in Family.allCases { c.reserve[f.rawValue] = f.ammo.reserveCap }
         c.snacks = [1, 0, 1]; c.gadgets = [0, 0, 0, 0]; c.gadgets[rng.int(4)] = 1
@@ -226,12 +245,15 @@ final class Match {
 
     // MARK: Step
 
-    func step(player cmd: Command) {
+    func step(player cmd: Command) { step([cmd]) }
+    /// One command, or one per seat when two devices play together.
+    func step(_ commands: [Command]) {
+        inputs = commands
         let dt = Match.dt
         time += dt; tick += 1
         captionCooldown -= dt
         noises.removeAll { time - $0.time > 0.6 }
-        if mode == .callShot { stepCall(cmd, dt); return }
+        if mode == .callShot { stepCall(dt); return }
         if mode.isRoyale { stepBarge(dt) }
         for c in contenders {
             c.prevPos = c.pos
@@ -239,7 +261,7 @@ final class Match {
                 if mode == .brawl && !ended { c.respawn -= dt; if c.respawn <= 0 { spawnBrawler(c); emit(.respawned(c.id)) } }
                 continue
             }
-            let input = c.bot != nil ? c.bot!.think(c, self) : cmd
+            let input = c.bot != nil ? c.bot!.think(c, self) : input(c.id)
             stepContender(c, input, dt)
             c.last = input
         }
@@ -316,11 +338,13 @@ final class Match {
         for i in chests.indices where chests[i].fall > 0 { chests[i].fall = max(0, chests[i].fall - 4.5 * dt) }
     }
 
+    /// Tags that win a Brawl.
+    var goal: Int { config.online ? 10 : 30 }
     private func checkEnd(_ dt: Float) {
         guard !ended else { return }
         if mode == .brawl {
             timeLeft -= dt
-            if scores.max()! >= 30 || timeLeft <= 0 {
+            if scores.max()! >= goal || timeLeft <= 0 {
                 ended = true
                 winner = scores[0] == scores[1] ? nil : (scores[0] > scores[1] ? 0 : 1)
                 emit(.ended)
@@ -468,9 +492,11 @@ final class Match {
                     }
                 }
                 wall = nil
-            } else if p.owner != 0, !contenders.isEmpty, contenders[0].isPlayer, contenders[0].life == .active {
-                let e = contenders[0].eye, before = simd_length_squared(p.prev - e), after = simd_length_squared(p.pos - e)
-                if after < 3.5, after < before, simd_dot(p.vel, e - p.prev) > 0, p.age > p.hitGrace { p.hitGrace = 99; emit(.nearMiss(p.pos)) }
+            } else {
+                for c in contenders where c.isPlayer && c.id != p.owner && c.life == .active {
+                    let e = c.eye, before = simd_length_squared(p.prev - e), after = simd_length_squared(p.pos - e)
+                    if after < 3.5, after < before, simd_dot(p.vel, e - p.prev) > 0, p.age > p.hitGrace { p.hitGrace = 99; emit(.nearMiss(c.id, p.pos)) }
+                }
             }
             projectiles[i] = p
         }

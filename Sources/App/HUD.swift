@@ -82,7 +82,7 @@ struct HUDView: View {
                 chip(mode == .royaleSquads ? "flag.fill" : "person.fill", "\(s.alive)", Ink.navy); chip("target", "\(s.tags)", Ink.orange)
                 if s.life != .aboard { chip("drop.fill", s.shrinking ? "Moving" : clock(s.soakTimer), s.shrinking ? Ink.teal : Color(hex: 0x2D6CDF)) }
             } else if mode == .brawl {
-                chip("person.3.fill", "\(s.scores[0])", Color(hex: 0x1599C4)); Text(clock(s.clock)).font(.toy(17)).monospacedDigit().foregroundStyle(.white).outlined(); chip("person.3.fill", "\(s.scores[1])", Ink.orange)
+                chip(session.online ? "person.fill" : "person.3.fill", "\(s.scores[0])", Color(hex: 0x1599C4)); Text(clock(s.clock)).font(.toy(17)).monospacedDigit().foregroundStyle(.white).outlined(); chip(session.online ? "person.fill" : "person.3.fill", "\(s.scores[1])", Ink.orange)
             } else if s.drill > 0 { chip("timer", clock(s.drill), Ink.navy); chip("star.fill", "\(s.score)", Ink.orange); if s.combo > 1 { chip("flame.fill", "×\(s.combo)", Ink.pink) } }
         }.padding(.trailing, pad ? 0 : 190).frame(height: 36).accessibilityElement(children: .combine)
     }
@@ -101,7 +101,7 @@ struct HUDView: View {
         VStack(alignment: .trailing, spacing: 3) { ForEach(s.feed) { f in HStack(spacing: 5) { Text(f.a); Image(systemName: f.icon).foregroundStyle(Ink.sun); Text(f.b) }.font(.label(11)).foregroundStyle(.white).padding(.horizontal, 8).padding(.vertical, 3).background(Capsule().fill((f.mine ? Ink.orange : Ink.navy).opacity(0.62))) } }.frame(maxWidth: 230, alignment: .trailing).allowsHitTesting(false)
     }
     @ViewBuilder private var center: some View {
-        if let n = s.notice { Text(n).font(.toy(15)).foregroundStyle(.white).outlined().transition(.opacity) }
+        if let n = s.notice { Text(n).font(.toy(mode == .callShot ? 24 : 15)).foregroundStyle(.white).outlined().transition(.opacity).padding(.bottom, mode == .callShot ? 130 : 0) }
         if s.life == .downed { VStack(spacing: 2) { Text("You're down").font(.toy(22)); Text("A teammate can high-five you back in · \(Int(s.downTime))s").font(.label(13)) }.foregroundStyle(.white).outlined() }
         if let w = s.spectating { Text("Tag Cam · \(w)").font(.toy(16)).foregroundStyle(.white).outlined() }
         if s.life == .out && mode == .brawl { Text("Back in a moment…").font(.toy(18)).foregroundStyle(.white).outlined() }

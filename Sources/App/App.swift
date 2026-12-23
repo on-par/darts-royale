@@ -1,6 +1,7 @@
 import SwiftUI
 import SceneKit
 import GameController
+import Combine
 
 @main
 struct DartsRoyaleApp: App {
@@ -13,7 +14,7 @@ final class Delegate: NSObject, UIApplicationDelegate {
         AudioEngine.shared.volume = Profile.shared.data.settings.volume; AudioEngine.shared.music = Profile.shared.data.settings.music
         AudioEngine.shared.start(); PadReader.shared.start()
         #if targetEnvironment(simulator)
-        DebugLaunch.installPad()
+        DebugLaunch.installPad(); Link.loopback = true
         #endif
         return true
     }
@@ -72,7 +73,7 @@ final class Worlds: ObservableObject {
     }
 }
 
-enum Screen: Equatable { case home, callSetup, locker, settings, howTo, playing }
+enum Screen: Equatable { case home, versus, callSetup, locker, settings, howTo, playing }
 
 final class AppModel: ObservableObject {
     @Published var screen = Screen.home
@@ -82,6 +83,25 @@ final class AppModel: ObservableObject {
     @Published var portrait = true   // the Locker looks at your face
     @Published var results: ResultInfo?
     private(set) var lastConfig: MatchConfig?
+    /// Playing with somebody on another device nearby.
+    let link: Link
+    private var bag: Set<AnyCancellable> = [], starts = 0
+
+    init() {
+        let i = Bundle.main.infoDictionary
+        link = Link(version: "\(i?["CFBundleShortVersionString"] ?? "")-\(i?["CFBundleVersion"] ?? "")")
+        // @Published speaks before it changes, so look on the next turn of the run loop
+        link.$game.removeDuplicates().dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.gameChanged() }.store(in: &bag)
+    }
+    private func gameChanged() {
+        if let g = link.game, let c = link.config(g) { start(c, with: link.lockstep) }
+        else if link.game == nil, session?.online == true || loading != nil && lastConfig?.online == true { stop(); screen = .versus }
+    }
+    /// The name another device shows. Nobody wants to play against "Contender".
+    func openLink() {
+        let p = Profile.shared.data
+        link.open(name: p.name == "Contender" ? (UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone") : p.name, loadout: p.loadout, look: Rival(outfit: p.outfit, paint: p.paint).data)
+    }
 
     func play(_ mode: Mode, arena: Int = 0, call: CallRules = CallRules()) {
         guard loading == nil else { return }
@@ -94,13 +114,16 @@ final class AppModel: ObservableObject {
         #endif
         start(c)
     }
-    func start(_ c: MatchConfig) {
+    func start(_ c: MatchConfig, with net: Lockstep? = nil) {
+        starts += 1; let turn = starts
         lastConfig = c; results = nil; loading = c.mode.title
         Worlds.shared.get(c.mode) { w in
             // Let the loading card draw before the match is built
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                guard turn == self.starts else { return }
                 self.session?.end()
-                let s = GameSession(config: c, world: w, profile: Profile.shared.data) {
+                let rival = net.flatMap { _ in self.link.friend.map { Rival($0.look) } }, link = self.link
+                let s = GameSession(config: c, world: w, profile: Profile.shared.data, rival: rival, net: net, flush: { if let net { link.flush(net) } }) {
                     (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.interfaceOrientation == .landscapeLeft
                 }
                 s.onFinished = { [weak self, weak s] in guard let self, let s, self.session === s, self.results == nil else { return }; self.results = ResultInfo(s.match) }
@@ -113,10 +136,11 @@ final class AppModel: ObservableObject {
             }
         }
     }
-    func again() { guard var c = lastConfig else { return }; c.seed = .random(in: 1...UInt64.max); c.difficulty = Profile.shared.data.settings.difficulty; start(c) }
+    func again() { if session?.online == true { link.playAgain(); return }; guard var c = lastConfig else { return }; c.seed = .random(in: 1...UInt64.max); c.difficulty = Profile.shared.data.settings.difficulty; start(c) }
     func ready(_ s: GameSession) { guard s === session else { return }; s.held = false; withAnimation(.easeOut(duration: 0.3)) { loading = nil } }
     func menuReady() { withAnimation(.easeOut(duration: 0.3)) { menuCovered = false } }
-    func quit() { session?.end(); session = nil; loading = nil; menuCovered = true; results = nil; screen = .home; AudioEngine.shared.setMusic(true) }
+    func quit() { let together = session?.online == true; stop(); if together { link.leaveGame(); screen = .versus } }
+    private func stop() { starts += 1; session?.end(); session = nil; loading = nil; menuCovered = true; results = nil; screen = .home; AudioEngine.shared.setMusic(true) }
 }
 
 struct RootView: View {
@@ -132,6 +156,7 @@ struct RootView: View {
                 case .home: HomeView()
                 case .locker: LockerView()
                 case .callSetup: CallSetupView()
+                case .versus: VersusView(link: app.link)
                 case .settings: SettingsView { app.screen = .home }
                 case .howTo: HowToView { app.screen = .home }
                 case .playing: EmptyView()
@@ -149,9 +174,10 @@ struct RootView: View {
             #if targetEnvironment(simulator)
             if let j = DebugLaunch.value("look")?.data(using: .utf8), let o = try? JSONDecoder().decode(Outfit.self, from: j) { Profile.shared.data.outfit = o; if o.person == nil { Profile.shared.data.outfit.person = 0 } }
             #endif
-            if let s = DebugLaunch.value("screen") { app.screen = ["locker": .locker, "settings": .settings, "call": .callSetup, "howto": .howTo][s] ?? .home }
+            if let s = DebugLaunch.value("screen") { app.screen = ["locker": .locker, "settings": .settings, "call": .callSetup, "howto": .howTo, "versus": .versus][s] ?? .home }
             if let m = DebugLaunch.mode { app.play(m, arena: Int(DebugLaunch.value("arena") ?? "") ?? 0) }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in app.link.wake() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in if app.results == nil { app.session?.setPaused(true) } }
     }
 }

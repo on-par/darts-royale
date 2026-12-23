@@ -1,6 +1,20 @@
 import SceneKit
 import simd
 
+/// How the person on the other device looks, as sent across.
+struct Rival: Codable {
+    var outfit = Outfit(), paint = Paint()
+    init(outfit: Outfit, paint: Paint) { self.outfit = outfit; self.paint = paint }
+    /// Colours and patterns are only trusted if this build knows them.
+    init(_ d: Data) {
+        guard let r = try? JSONDecoder().decode(Rival.self, from: d) else { return }
+        outfit = r.outfit; var p = r.paint
+        if !Paint.patterns.indices.contains(p.pattern) { p.pattern = 0 }; if !Paint.finishes.indices.contains(p.finish) { p.finish = 0 }
+        p.body &= 0xFFFFFF; p.accent &= 0xFFFFFF; p.trim &= 0xFFFFFF; paint = p
+    }
+    var data: Data { (try? JSONEncoder().encode(self)) ?? Data() }
+}
+
 /// Mirrors the simulation into the scene: contenders, foam in flight, loot, the Soak and effects.
 final class MatchRenderer {
     let match: Match
@@ -20,11 +34,11 @@ final class MatchRenderer {
     private var ribbonTrace: [Int: [V3]] = [:]
     var hidePlayer = false
     var showRibbon = true
-    let paint: Paint, outfit: Outfit
+    let paint: Paint, outfit: Outfit, rival: Rival?
     private var frame = 0, lastCamera = V3.zero
 
-    init(_ m: Match, paint: Paint, outfit: Outfit) {
-        match = m; self.paint = paint; self.outfit = outfit
+    init(_ m: Match, paint: Paint, outfit: Outfit, rival: Rival? = nil) {
+        match = m; self.rival = rival; self.paint = paint; self.outfit = outfit
         for c in m.contenders { addCharacter(c) }
         buildSoak(); buildTargets()
         if let g = m.call { let y = YardRenderer(g); yard = y; root.addChildNode(y.root) }
@@ -32,9 +46,12 @@ final class MatchRenderer {
         root.addChildNode(ribbon)
         for (i, v) in m.map.vending.enumerated() where m.mode != .range { root.addChildNode(Self.vending(v, i)) }
     }
-    func relation(_ c: Contender) -> Relation { c.id == 0 ? .own : c.team == match.contenders[0].team ? .friend : .enemy }
+    /// The owner's look, their friend's, or somebody made up.
+    private func outfit(_ c: Contender) -> Outfit { c.id == match.seat ? outfit : rival?.outfit ?? Outfit.rival(c.outfit) }
+    private func paint(_ c: Contender) -> Paint? { c.blaster.tier > 3 ? nil : c.id == match.seat ? paint : rival?.paint }
+    func relation(_ c: Contender) -> Relation { c.id == match.seat ? .own : c.team == match.owner.team ? .friend : .enemy }
     private func addCharacter(_ c: Contender) {
-        let n = CharacterNode(outfit: c.id == 0 ? outfit : Outfit.rival(c.outfit), relation: relation(c))
+        let n = CharacterNode(outfit: outfit(c), relation: relation(c))
         chars[c.id] = n; root.addChildNode(n.root)
     }
 
@@ -45,7 +62,7 @@ final class MatchRenderer {
         for c in match.contenders {
             if chars[c.id] == nil { addCharacter(c) }
             let n = chars[c.id]!
-            n.setBlaster(c.blaster, paint: c.id == 0 && c.blaster.tier < 4 ? paint : nil)
+            n.setBlaster(c.blaster, paint: paint(c))
             n.update(c, dt: dt, alpha: alpha, distance: simd_length(c.pos - camera))
             if c.id == match.me && hidePlayer { n.root.isHidden = true }
             if simd_length_squared(c.pos - camera) > 170 * 170 && c.life != .aboard { n.root.isHidden = true }
@@ -79,7 +96,7 @@ final class MatchRenderer {
     }
     func character(_ id: Int) -> CharacterNode? { chars[id] }
     /// Which of the six people someone is, for their voice.
-    func person(_ id: Int) -> Int { id == 0 ? outfit.person ?? 0 : match.contenders.first { $0.id == id }.flatMap { Outfit.rival($0.outfit).person } ?? 0 }
+    func person(_ id: Int) -> Int { match.contenders.first { $0.id == id }.flatMap { outfit($0).person } ?? 0 }
 
     // MARK: Foam
 
@@ -130,7 +147,7 @@ final class MatchRenderer {
     }
     private func updateShots(_ alpha: Float) {
         var live = Set<Int>()
-        let myTeam = match.contenders[0].team
+        let myTeam = match.owner.team
         for p in match.projectiles {
             live.insert(p.id)
             var n = shots[p.id]

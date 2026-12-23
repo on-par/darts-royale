@@ -76,7 +76,7 @@ extension Match {
     var canThrowBack: Bool { lottery.fuse != nil && !lottery.bag.isEmpty && time < Match.bargeTime * 0.75 }
     func throwBack() {
         guard let f = lottery.fuse else { return }
-        guard canThrowBack else { emit(.denied("Too late to throw it back")); return }
+        guard canThrowBack else { emit(.denied(me, "Too late to throw it back")); return }
         let b = lottery.balls[f.team], n = lottery.bag.count
         lottery.bag.insert(b, at: min(n, 1) + lottery.rng.int(max(1, n)))
         lottery.fuse = nil; lottery.scheduleNext(time, ride: Match.bargeTime)

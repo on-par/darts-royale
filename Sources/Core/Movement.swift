@@ -310,11 +310,11 @@ extension Match {
         } else if cmd.snack && !c.last.snack {
             let missing = 100 - c.vest
             let order: [SnackKind] = missing > 55 ? [.sandwich, .pop, .juice] : [.juice, .pop, .sandwich]
-            if missing < 1 { if c.isPlayer { emit(.denied("Vest is full")) } }
+            if missing < 1 { if c.isPlayer { emit(.denied(c.id, "Vest is full")) } }
             else if let k = order.first(where: { c.snacks[$0.rawValue] > 0 }) {
                 c.eating = k; c.eatTime = k.time; c.reloading = 0
                 emit(.snack(c.id, done: false))
-            } else if c.isPlayer { emit(.denied("No snacks")) }
+            } else if c.isPlayer { emit(.denied(c.id, "No snacks")) }
         }
         if cmd.nextGadget && !c.last.nextGadget {
             for i in 1...4 { let g = GadgetKind(rawValue: (c.gadget.rawValue + i) % 4)!; if c.gadgets[g.rawValue] > 0 { c.gadget = g; break } }
@@ -338,7 +338,7 @@ extension Match {
     private func useGadget(_ c: Contender, _ cmd: Command) {
         if c.gadgets[c.gadget.rawValue] == 0, let g = GadgetKind.allCases.first(where: { c.gadgets[$0.rawValue] > 0 }) { c.gadget = g }
         let g = c.gadget
-        guard c.gadgets[g.rawValue] > 0 else { if c.isPlayer { emit(.denied("No gadgets")) }; return }
+        guard c.gadgets[g.rawValue] > 0 else { if c.isPlayer { emit(.denied(c.id, "No gadgets")) }; return }
         c.gadgets[g.rawValue] -= 1
         switch g {
         case .burst, .sock:
@@ -402,7 +402,7 @@ extension Match {
         switch it.kind {
         case .chest(let i): openChest(i, by: c)
         case .vending(let i):
-            guard c.tickets > 0 else { if c.isPlayer { emit(.denied("Tag someone to earn a ticket")) }; return }
+            guard c.tickets > 0 else { if c.isPlayer { emit(.denied(c.id, "Tag someone to earn a ticket")) }; return }
             c.tickets -= 1
             let p = map.vending[i] + V3(0, 0.3, 0), b = randomBlaster(quality: 4)
             drop(.blaster(b), at: p, scatter: 1.8); drop(.ammo(b.family, b.family.ammo.pickup * 2), at: p, scatter: 1.8); drop(.snack(.juice), at: p, scatter: 1.8)

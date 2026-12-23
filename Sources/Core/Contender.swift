@@ -119,7 +119,7 @@ enum SimEvent {
     case bounce(V3, Family), impact(V3, V3, Family, Surface)
     case hit(target: Int, by: Int, amount: Float, zone: Zone, pos: V3, padding: Bool)
     case downed(Int, by: Int?), out(Int, by: Int?, spec: Int), revived(Int, by: Int), respawned(Int)
-    case pickup(Int, String), chest(V3, ChestKind), denied(String)
+    case pickup(Int, String), chest(V3, ChestKind), denied(Int, String)
     case jump(Int), land(Int), slide(Int), roll(Int), step(Int), launch(Int), melee(Int)
     case called(team: Int, number: Int), tossed(Int)      // the barge's tumbler
     case burst(V3, GadgetKind?), fort(V3), vacuum(V3), trampoline(V3), cannon(V3)
@@ -127,7 +127,7 @@ enum SimEvent {
     case soak(stage: Int, shrinking: Bool), supply(V3, grail: Bool)
     case caption(String, String)
     case targetHit(pos: V3, distance: Float, time: Float, drop: Float, offset: V2)
-    case turret(V3), nearMiss(V3)
+    case turret(V3), nearMiss(Int, V3)
     case drill(started: Bool), tutorial(Int)
     // Call Your Shot
     case stepUp(Int), shotCalled(String), struck(Int, V3), popped(Int, V3), piped(V3, V3), verdict(made: Bool)

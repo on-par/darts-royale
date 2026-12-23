@@ -40,14 +40,14 @@ final class YardRenderer {
             ghost.geometry = g.geometry(Materials.flatGlow(RGB(0xF25F9C).ui, alpha: 0.85)); ghost.castsShadow = false
             if ghost.parent == nil { root.addChildNode(ghost) }
         }
-        ghost.opacity = CGFloat(m.player.bot == nil ? game.glimpse : 0); ghost.isHidden = ghost.opacity < 0.01
+        ghost.opacity = CGFloat(m.yours ? game.glimpse : 0); ghost.isHidden = ghost.opacity < 0.01
     }
 
     /// Planning shows the whole path. When it counts you see it only as far as the first thing it touches.
     private func line(_ m: Match, _ camera: V3, _ ease: MatchRenderer.Ease?) {
         var n = 0, r = 0
         defer { for i in n..<dots.count { dots[i].isHidden = true }; for i in r..<rings.count { rings[i].isHidden = true } }
-        let planning = game.phase == .plan, bot = m.player.bot != nil
+        let planning = game.phase == .plan, bot = !m.yours
         guard !bot, planning || game.phase == .attempt, let t = game.preview, t.points.count > 2, planning || game.line != .off else { return }
         let whole = planning || game.line == .long
         let last = whole ? t.points.count - 1 : t.bounces.first ?? t.points.count - 1, reach: Float = whole ? 200 : 11
