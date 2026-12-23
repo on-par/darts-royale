@@ -2,7 +2,42 @@
 
 *Working title.* A free-to-play multiplayer battle royale fought with foam blasters that fire darts, balls, and discs. First or third person. iOS first, with a browser version and later PC and consoles.
 
-**This repository currently contains planning documents only. There is no code yet.**
+**There is now a playable iOS prototype**, offline against bots, for touch or any Bluetooth game controller. The planning documents describe the much larger multiplayer game it could become.
+
+## Play it
+
+You need a Mac with Xcode, [XcodeGen](https://github.com/yonaskolb/XcodeGen), and the external T7 drive.
+
+```sh
+./dev.sh run          # build and start in the simulator (SIM=se or SIM=ipad for other sizes)
+DEVICE=<id> ./dev.sh device   # build and install on a connected iPhone or iPad
+./dev.sh test         # simulation and input tests, no simulator needed
+```
+
+Build products, simulators and captures live on the T7 in `DartsT7.sparsebundle`, which `dev.sh` mounts. Set `DARTS_T7` to use another folder.
+
+| Action | Controller | Touch |
+|---|---|---|
+| Move, look | Sticks | Left thumb, drag on the right |
+| Fire, aim | RT, LT | Target button, crosshair button |
+| Jump, crouch or slide | A, B | Up arrow, down arrow |
+| Reload or use | X | Reload button, use prompt |
+| Swap blaster, dodge roll | Y, LB | Swap button, roll button |
+| Gadget, snack | RB, D-pad up | Gadget button, snack button |
+| Sprint, foam noodle | L3, R3 | Push past the stick's edge, noodle button |
+| Camera, pause | D-pad down, Menu | Top buttons |
+
+**In it:** Mini Royale solo (24 Contenders) and squads (six teams of four, with revives), 6v6 Brawl, the firing range with lessons and a timed drill, 21 blasters, mods, gadgets, the Soak, a locker, levels and three bot difficulties.
+
+**Not in it:** online play, accounts, a store, sixty-player matches, or the browser version. The prototype uses Swift and SceneKit, not the Unreal Engine 5 that the plan recommends, and the world and blasters are generated in code.
+
+**People and sounds** are built by scripts and stored on the T7 in `assets/bundle`, because they are too big for the repo. Building the app needs both folders.
+
+- `tools/build_people.py` turns one MakeHuman character (`assets/people/mpfb.glb`) into six people. Each is a set of pieces the Locker mixes: tops, bottoms, hair, beards, headgear and glasses, all at three detail levels. `Outfit.pieces` in `Character.swift` picks them by name. MakeHuman says characters exported from its bundled assets are CC0. Confirm that for this file before a public release.
+- `tools/build_sounds.py` models every sound effect and voice. A recording named like a sound, for example `prime_0.wav`, replaces the modelled takes.
+- `tools/fetch-sounds.sh` downloads candidate CC0 recordings. It has not been run yet.
+
+`Sources/Core` is the deterministic game simulation. `Sources/App` draws it, plays it and reads input.
 
 ## The game in brief
 
@@ -48,9 +83,9 @@ Suggested reading order for a first pass: 00, 01, 05, 11, 12.
 |---|---|
 | Concept documentation | Draft v0.1 |
 | Name | Working title; needs trademark clearance |
-| Engine | Recommended, not yet confirmed by prototype |
-| Code | None |
-| Next milestone | Firing range prototype |
+| Engine | Unreal recommended for the full game; the prototype is native SceneKit |
+| Code | Offline iOS prototype (Swift, SceneKit) |
+| Next milestone | Play on a real device, then tune performance and sound |
 
 ## Important notes
 
