@@ -55,7 +55,11 @@ final class MatchRenderer {
         if frame % 4 == 0 { updatePickups(camera) }
         for (_, n) in pickups where !n.isHidden { n.simdOrientation = simd_quatf(angle: match.time * 0.9 + n.simdPosition.x, axis: V3(0, 1, 0)) }
         updateChests(); updateForts(); updateSoak(); updateTargets(); updateFX(dt)
-        yard?.update(match, dt: dt, camera: camera)
+        let me = match.player, tip = barrelTip(me)
+        reach = tip.map { $0 - me.muzzle + me.pos - lerp3(me.prevPos, me.pos, alpha) }
+        var ease: Ease?
+        if let p = match.call?.preview?.points.first, let tip { ease = Ease(offset: tip - p, time: easeTime(0)) }
+        yard?.update(match, dt: dt, camera: camera, ease: ease)
         if let b = barge { if match.barge.t < 1.19 { b.update(match, alpha: alpha, dt: dt) } else { b.node.removeFromParentNode(); barge = nil } }
     }
     /// Somebody left through a cannon.
@@ -101,12 +105,29 @@ final class MatchRenderer {
     private static let burstNode: SCNNode = { let m = Mesh(); m.sphere(.zero, V3(repeating: 0.24), RGB(0xD65DB1), seg: 14, rings: 9); for i in 0..<8 { let a = Float(i) * 0.785; m.sphere(V3(cos(a) * 0.1, sin(Float(i)) * 0.06, sin(a) * 0.1), V3(repeating: 0.07), RGB(0xFFE14D), seg: 7, rings: 5) }; return SCNNode(geometry: m.geometry(Materials.gloss)) }()
 
     private func key(_ p: Projectile) -> String { p.gadget == .sock ? "sock" : p.gadget == .burst ? "burst" : "f\(p.family.rawValue)" }
-    /// First person: where the barrel you see ends, and how far off the thing you aim at is.
-    /// The simulation fires from your shoulder in every view, so foam is drawn leaving the barrel and eased onto its real path before it arrives.
-    struct Barrel { var tip: V3, range: Float }
-    private struct Ease { var offset: V3, time: Float }
-    var barrel: Barrel?
-    private var eased: [Int: Ease] = [:]
+    /// The simulation fires from your shoulder in every view. Foam, and the aim line, are drawn leaving the barrel you see and eased onto the real path before it reaches anything.
+    struct Ease {
+        var offset: V3, time: Float
+        private func u(_ age: Float) -> Float { clampf(age / time, 0, 1) }
+        func at(_ age: Float) -> V3 { let u = u(age); return offset * (1 - u * u * (3 - 2 * u)) }
+        func velocity(_ age: Float) -> V3 { let u = u(age); return offset * (-6 * u * (1 - u) / time) }
+    }
+    /// First person: where the barrel in your hands ends. Otherwise it is read from the blaster your Contender holds.
+    var barrel: V3?
+    /// How far off the thing you aim at is.
+    var range: Float = 14
+    private var eased: [Int: Ease] = [:], reach: V3?     // from the simulated muzzle to the drawn one, as of the last frame: before any kick
+    private func barrelTip(_ c: Contender) -> V3? {
+        if let b = barrel { return b }
+        guard c.life == .active, let n = chars[c.id], !n.root.isHidden, let b = n.blasterNode else { return nil }
+        return b.simdConvertPosition(BlasterModel.muzzle(c.blaster), to: nil)
+    }
+    /// Seconds a shot takes to settle onto its real path: always done before the first thing it touches.
+    private func easeTime(_ speed: Float) -> Float {
+        guard let t = match.call?.preview, t.points.count > 1 else { return clampf(range * 0.7, 1, 9) / max(1, speed) }
+        let first = Float(t.bounces.first ?? t.points.count - 1) * Match.dt, v = simd_length(t.points[1] - t.points[0]) / Match.dt
+        return max(0.01, min(first * 0.85, 9 / max(1, v)))
+    }
     private func updateShots(_ alpha: Float) {
         var live = Set<Int>()
         let myTeam = match.contenders[0].team
@@ -124,14 +145,13 @@ final class MatchRenderer {
                 }
                 n!.childNode(withName: "trail", recursively: false)!.geometry = Self.trails[p.owner == match.me ? 0 : p.team == myTeam ? 1 : 2]
                 shots[p.id] = n
-                if let b = barrel, p.owner == match.me, p.gadget == nil, p.age < 0.1 { eased[p.id] = Ease(offset: b.tip - p.origin, time: clampf(b.range * 0.7, 1, 9) / max(1, simd_length(p.vel))) }
+                if let r = reach, p.owner == match.me, p.gadget == nil, p.age < 0.1 { eased[p.id] = Ease(offset: r + match.player.muzzle - p.origin, time: easeTime(simd_length(p.vel))) }
             }
             let node = n!, sp = simd_length(p.vel)
             var pos = lerp3(p.prev, p.pos, alpha), d = safeNormalize(p.vel), from = p.origin
             if let e = eased[p.id] {
-                let u = clampf((p.age - (1 - alpha) * Match.dt) / e.time, 0, 1)
-                from += e.offset; pos += e.offset * (1 - u * u * (3 - 2 * u))
-                d = safeNormalize(p.vel - e.offset * (6 * u * (1 - u) / e.time), d)
+                let age = max(0, p.age - (1 - alpha) * Match.dt)
+                from += e.offset; pos += e.at(age); d = safeNormalize(p.vel + e.velocity(age), d)
             }
             node.simdPosition = pos
             node.simdOrientation = simd_quatf(from: V3(0, 0, -1), to: abs(d.z) > 0.9999 && d.z > 0 ? V3(0.001, 0, 0.9999) : d)

@@ -78,6 +78,7 @@ final class AppModel: ObservableObject {
     @Published var screen = Screen.home
     @Published var session: GameSession?
     @Published var loading: String?
+    @Published var menuCovered = true      // until the town behind the menus is drawing smoothly
     @Published var portrait = true   // the Locker looks at your face
     @Published var results: ResultInfo?
     private(set) var lastConfig: MatchConfig?
@@ -105,7 +106,7 @@ final class AppModel: ObservableObject {
                 s.onFinished = { [weak self, weak s] in guard let self, let s, self.session === s, self.results == nil else { return }; self.results = ResultInfo(s.match) }
                 if let k = DebugLaunch.value("skip").flatMap(Float.init) { s.fastForward(k) }
                 if DebugLaunch.has("fp") { s.toggleCamera() }
-                self.session = s; self.screen = .playing; self.loading = nil
+                self.session = s; self.screen = .playing      // the card stays up until the first frames are out
                 #if targetEnvironment(simulator)
                 if let t = DebugLaunch.value("capture").flatMap(Double.init) { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { AudioEngine.shared.capture(seconds: t) } }
                 #endif
@@ -113,7 +114,9 @@ final class AppModel: ObservableObject {
         }
     }
     func again() { guard var c = lastConfig else { return }; c.seed = .random(in: 1...UInt64.max); c.difficulty = Profile.shared.data.settings.difficulty; start(c) }
-    func quit() { session?.end(); session = nil; results = nil; screen = .home; AudioEngine.shared.setMusic(true) }
+    func ready(_ s: GameSession) { guard s === session else { return }; s.held = false; withAnimation(.easeOut(duration: 0.3)) { loading = nil } }
+    func menuReady() { withAnimation(.easeOut(duration: 0.3)) { menuCovered = false } }
+    func quit() { session?.end(); session = nil; loading = nil; menuCovered = true; results = nil; screen = .home; AudioEngine.shared.setMusic(true) }
 }
 
 struct RootView: View {
@@ -124,17 +127,18 @@ struct RootView: View {
             Color(hex: 0x5DB7E8).ignoresSafeArea()
             if app.screen == .playing, let s = app.session { GameView(session: s).id(ObjectIdentifier(s)) }
             else if let w = worlds.marlow {
-                MenuBackdrop(world: w, locker: app.screen == .locker, portrait: app.portrait).ignoresSafeArea()
-                switch app.screen {
+                MenuBackdrop(world: w, locker: app.screen == .locker, portrait: app.portrait, ready: app.menuReady).ignoresSafeArea()
+                if !app.menuCovered { switch app.screen {
                 case .home: HomeView()
                 case .locker: LockerView()
                 case .callSetup: CallSetupView()
                 case .settings: SettingsView { app.screen = .home }
                 case .howTo: HowToView { app.screen = .home }
                 case .playing: EmptyView()
-                }
-            } else { LoadingCard(title: "Darts Royale", line: "Filling the paddling pools…") }
-            if let l = app.loading { LoadingCard(title: l, line: "Priming springs, handing out snacks…").transition(.opacity) }
+                } }
+            }
+            if let l = app.loading { LoadingCard(title: l, line: "Priming springs, handing out snacks…").transition(.opacity).zIndex(1) }
+            else if app.menuCovered && app.screen != .playing { LoadingCard(title: "Darts Royale", line: "Filling the paddling pools…").transition(.opacity).zIndex(1) }
         }
         .environmentObject(app)
         .onAppear {
@@ -170,7 +174,7 @@ struct LoadingCard: View {
 /// The live town behind the menus, with your Contender in front of it.
 struct MenuBackdrop: UIViewRepresentable {
     let world: WorldRenderer
-    let locker: Bool, portrait: Bool
+    let locker: Bool, portrait: Bool, ready: () -> Void
     @ObservedObject var profile = Profile.shared
     final class Coord: NSObject, PipelineSource {
         var hasSea: Bool { world?.hasSea ?? false }
@@ -184,7 +188,7 @@ struct MenuBackdrop: UIViewRepresentable {
             if last == 0 { last = time }
             let dt = Float(min(0.1, time - last)); last = time; t += dt
             SCNTransaction.begin(); SCNTransaction.animationDuration = 0; defer { SCNTransaction.commit() }
-            world?.update(t)
+            world?.update(dt, in: scene)
             let face = locker && portrait
             blend += ((locker ? 1 : 0) - blend) * min(1, dt * 5); near += ((face ? 1 : 0) - near) * min(1, dt * 5)
             // Standing on the pier approach with the wheel and the sea behind
@@ -213,7 +217,7 @@ struct MenuBackdrop: UIViewRepresentable {
         let cam = SCNCamera(); cam.fieldOfView = 44; cam.projectionDirection = .vertical; cam.zNear = 0.1; cam.zFar = 900;
         c.cam.camera = cam; c.scene.rootNode.addChildNode(c.cam)
         c.refresh(profile.data); c.locker = locker; c.portrait = portrait
-        let v = PipelineView(scene: c.scene, camera: c.cam); v.source = c; v.quality = profile.data.settings.quality; v.accessibilityElementsHidden = true
+        let v = PipelineView(scene: c.scene, camera: c.cam); v.source = c; v.onReady = ready; v.quality = profile.data.settings.quality; v.accessibilityElementsHidden = true
         return v
     }
     func updateUIView(_ v: PipelineView, context: Context) { v.quality = profile.data.settings.quality; context.coordinator.locker = locker; context.coordinator.portrait = portrait; context.coordinator.refresh(profile.data) }
