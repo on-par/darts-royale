@@ -52,17 +52,18 @@ final class Profile: ObservableObject {
 
     struct Reward { var lines: [(String, Int)]; var total: Int; var before: Int; var after: Int; var unlocks: [String] }
     func award(_ m: Match) -> Reward {
-        let s = m.contenders[0].stats
+        let s = m.owner.stats
+        let won = m.winner == m.owner.team
         var lines: [(String, Int)] = []
         if m.mode.isRoyale {
             let p = max(1, m.player.placement), n = m.mode == .royaleSquads ? 6 : m.contenders.count
             lines.append(("Placed #\(p)", Int(300 * Float(n - p + 1) / Float(n))))
             if p == 1 { lines.append(("Last one dry", 300)) }
-        } else if m.mode == .brawl { lines.append((m.winner == 0 ? "Brawl won" : "Brawl played", m.winner == 0 ? 260 : 120)) }
+        } else if m.mode == .brawl { lines.append((won ? "Brawl won" : "Brawl played", won ? 260 : 120)) }
         if let g = m.call {
-            // Seat 0 is the owner of this profile; everyone else is a guest
-            lines.append((m.winner == 0 ? "Called it" : "Good sport", m.winner == 0 ? 220 : 100))
-            if g.seats[0].made > 0 { lines.append(("\(g.seats[0].made) trick shots", g.seats[0].made * 15)) }
+            // Only the owner of this profile earns; everyone else is a guest
+            lines.append((won ? "Called it" : "Good sport", won ? 220 : 100))
+            if g.seats[m.seat].made > 0 { lines.append(("\(g.seats[m.seat].made) trick shots", g.seats[m.seat].made * 15)) }
         }
         if m.call == nil && s.tags > 0 { lines.append(("\(s.tags) tags", s.tags * 40)) }
         if s.assists > 0 { lines.append(("\(s.assists) assists", s.assists * 20)) }
@@ -72,7 +73,7 @@ final class Profile: ObservableObject {
         let total = lines.reduce(0) { $0 + $1.1 }, before = level
         var d = data
         d.xp += total; d.matches += 1; d.tags += s.tags; d.longest = max(d.longest, s.longest)
-        if m.mode.isRoyale && m.player.placement == 1 || (m.mode == .brawl || m.mode == .callShot) && m.winner == 0 { d.wins += 1 }
+        if m.mode.isRoyale && m.player.placement == 1 || (m.mode == .brawl || m.mode == .callShot) && won { d.wins += 1 }
         for (b, n) in s.tagsByBlaster { d.mastery[b, default: 0] += n }
         data = d
         let after = level

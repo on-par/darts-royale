@@ -13,7 +13,7 @@ struct HUDCall: Equatable {
 
     init(_ m: Match) {
         let g = m.call!, me = m.player, y = g.yard
-        word = g.rules.word; phase = g.phase; time = g.timer; blaster = me.blaster.info.name; mine = me.bot == nil; made = g.made
+        word = g.rules.word; phase = g.phase; time = g.timer; blaster = me.blaster.info.name; mine = m.yours; made = g.made
         seats = g.seats.enumerated().map { Seat(name: $1.name, letters: $1.letters, up: $0 == g.up, caller: $0 == g.caller, bot: $1.bot) }
         planted = g.phase == .attempt || me.aiming
         bend = me.blaster.family == .disc && (g.phase == .plan || g.phase == .attempt) ? me.bend : nil
@@ -47,6 +47,7 @@ struct CallHUD: View {
         ZStack {
             VStack(alignment: .leading, spacing: 6) { card; seats; Spacer() }.frame(maxWidth: .infinity, alignment: .leading)
             VStack(spacing: 8) { Spacer(); if let v = c.verdict { verdict(v) }; if c.mine && (c.phase == .plan || c.phase == .attempt) { controls } }.padding(.bottom, 4)
+            if pad && c.mine && (c.phase == .plan || c.phase == .attempt) { VStack { Spacer(); HStack { Spacer(); PadLegend(c: c, tall: tall) } }.padding(.bottom, 4).allowsHitTesting(false) }
         }
     }
     private var card: some View {
@@ -91,9 +92,33 @@ struct CallHUD: View {
         if c.phase == .plan {
             if let p = c.problem { Text(p).font(.toy(14)).foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 9).background(Capsule().fill(Ink.navy.opacity(0.7))).allowsHitTesting(false) }
             else {
-                Button { session.pressUse = true } label: { HStack(spacing: 8) { Image(systemName: pad ? PadReader.shared.glyph(\.buttonX) : "megaphone.fill").font(.system(size: 17, weight: .black)); Text("Call it").font(.toy(18)) }.foregroundStyle(.white).padding(.horizontal, 24).frame(minHeight: 46).dieCut(Color(hex: 0x3A9B3F), radius: 16) }.buttonStyle(Press())
+                Button { session.pressUse = true } label: { HStack(spacing: 8) { Image(systemName: pad ? PadReader.shared.glyph(\.buttonA) : "megaphone.fill").font(.system(size: 17, weight: .black)); Text("Call it").font(.toy(18)) }.foregroundStyle(.white).padding(.horizontal, 24).frame(minHeight: 46).dieCut(Color(hex: 0x3A9B3F), radius: 16) }.buttonStyle(Press())
             }
         }
+    }
+}
+
+/// What every button does right now, drawn with the marks on the controller in your hands.
+struct PadLegend: View {
+    @ObservedObject private var pad = PadReader.shared
+    let c: HUDCall, tall: Bool
+    private struct Key: Identifiable { let glyph: String, text: String; var on = true, big = false; var id: String { text } }
+    private var keys: [Key] {
+        let a = pad.glyph(\.buttonA), y = pad.glyph(\.buttonY), lt = pad.glyph(\.leftTrigger), rt = pad.glyph(\.rightTrigger), move = "l.joystick", look = "r.joystick"
+        let stick = c.bend != nil ? "Bend the disc" : "Fine-tune"
+        if c.phase == .attempt { return [Key(glyph: rt, text: "Shoot!", big: true), Key(glyph: look, text: "Aim"), Key(glyph: move, text: stick), Key(glyph: lt, text: "Zoom in")] }
+        return [Key(glyph: a, text: "Call this shot", on: c.problem == nil, big: true), Key(glyph: rt, text: "Practice shot"), Key(glyph: look, text: "Aim"),
+                Key(glyph: move, text: c.planted ? stick : "Walk"), Key(glyph: lt, text: c.planted ? "Let go to walk" : "Hold to line up"), Key(glyph: y, text: "Next blaster")]
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: tall ? 7 : 4) {
+            ForEach(keys) { k in
+                HStack(spacing: 9) {
+                    Image(systemName: UIImage(systemName: k.glyph) == nil ? "circle" : k.glyph).font(.system(size: (k.big ? 24 : 18) * (tall ? 1.2 : 1), weight: .bold)).foregroundStyle(k.big ? Ink.sun : .white).frame(width: tall ? 38 : 30)
+                    Text(k.text).font(k.big ? .toy(tall ? 19 : 16) : .label(tall ? 15 : 13))
+                }.opacity(k.on ? 1 : 0.45)
+            }
+        }.foregroundStyle(.white).padding(.horizontal, 12).padding(.vertical, 8).background(RoundedRectangle(cornerRadius: 14).fill(Ink.navy.opacity(0.72))).accessibilityElement(children: .combine)
     }
 }
 

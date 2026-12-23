@@ -4,7 +4,7 @@
 
 **Start with [14 — The Marlow Point Games](docs/14-games-and-events.md).** It describes the current direction, the five events and the full rules of the first one, **Call Your Shot**. Documents 00 to 13 were written when the battle royale was the whole game. Where they disagree with 14, 14 wins.
 
-**There is now a playable iOS prototype**, offline against bots, for touch or any Bluetooth game controller. The planning documents describe the much larger multiplayer game it could become.
+**There is now a playable iOS prototype**, against bots or against someone on another iPhone or iPad in the room, for touch or any Bluetooth game controller. The planning documents describe the much larger multiplayer game it could become.
 
 ## Play it
 
@@ -29,9 +29,11 @@ Build products, simulators and captures live on the T7 in `DartsT7.sparsebundle`
 | Sprint, foam noodle | L3, R3 | Push past the stick's edge, noodle button |
 | Camera, pause | D-pad down, Menu | Top buttons |
 
-**In it:** Call Your Shot (trick shots against bots, or pass one device between up to four people), Mini Royale solo (24 Contenders) and squads (six teams of four, with revives), 6v6 Brawl, the firing range with lessons and a timed drill, 21 blasters, mods, gadgets, the Soak, a locker, levels and three bot difficulties.
+**Play together:** open **Play together** on two devices on the same Wi-Fi (or just near each other with Wi-Fi on), tap the other player, and pick a 1v1 Brawl or Call Your Shot. Both devices need the same build. There is no server; [08](docs/08-networking-and-backend.md) explains how it works.
 
-**Not in it:** online play, accounts, a store, sixty-player matches, or the browser version. The prototype uses Swift and SceneKit, not the Unreal Engine 5 that the plan recommends, and the world and blasters are generated in code.
+**In it:** two-device play, Call Your Shot (trick shots against bots, or pass one device between up to four people), Mini Royale solo (24 Contenders) and squads (six teams of four, with revives), 6v6 Brawl, the firing range with lessons and a timed drill, 21 blasters, mods, gadgets, the Soak, a locker, levels and three bot difficulties.
+
+**Not in it:** play over the internet, accounts, a store, sixty-player matches, or the browser version. The prototype uses Swift and SceneKit, not the Unreal Engine 5 that the plan recommends, and the world and blasters are generated in code.
 
 **People and sounds** are built by scripts and stored on the T7 in `assets/bundle`, because they are too big for the repo. Building the app needs both folders.
 
@@ -88,7 +90,7 @@ Suggested reading order for a first pass: 14, then 00, 01, 05, 11, 12.
 | Concept documentation | Draft v0.1 |
 | Name | Working title; needs trademark clearance |
 | Engine | Unreal recommended for the full game; the prototype is native SceneKit |
-| Code | Offline iOS prototype (Swift, SceneKit) |
+| Code | iOS prototype with bots and local two-player (Swift, SceneKit) |
 | Next milestone | Decide whether Call Your Shot is fun on a real device, then build the next event |
 
 ## Important notes

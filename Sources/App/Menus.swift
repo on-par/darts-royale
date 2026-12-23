@@ -39,6 +39,7 @@ struct HomeView: View {
                         }
                     }.frame(maxWidth: min(g.size.width * 0.62, 560))
                     HStack(spacing: 10) {
+                        ToyButton(id: "versus", title: "Play together", symbol: "person.2.wave.2.fill", color: Color(hex: 0x3A9B3F), size: 15) { app.screen = .versus }
                         ToyButton(id: "locker", title: "Locker", symbol: "paintpalette.fill", color: Ink.sun, ink: Ink.navy, size: 15) { app.screen = .locker }
                         ToyButton(id: "settings", title: "Settings", symbol: "gearshape.fill", color: Ink.cream, ink: Ink.navy, size: 15) { app.screen = .settings }
                         ToyButton(id: "howto", title: "Controls", symbol: "gamecontroller.fill", color: Ink.cream, ink: Ink.navy, size: 15) { app.screen = .howTo }
@@ -261,15 +262,15 @@ struct HowToView: View {
 struct ResultInfo { var title: String, subtitle: String, won: Bool, stats: [(String, String)], reward: Profile.Reward
     var best: String?, bots = true
     init(_ m: Match) {
-        let s = m.player.stats, p = m.player.placement
+        let s = (m.mode.isRoyale ? m.player : m.owner).stats, p = m.player.placement
         if let g = m.call {
-            won = m.winner == 0; title = m.winner.map { g.seats[$0].name + " wins!" } ?? "Shared trophy"; subtitle = g.seats.map { $0.name + "  " + ($0.letters == 0 ? "clean" : String(g.rules.word.prefix($0.letters))) }.joined(separator: "   ·   ")
+            won = m.winner == m.seat; title = m.winner.map { g.seats[$0].name + " wins!" } ?? "Shared trophy"; subtitle = g.seats.map { $0.name + "  " + ($0.letters == 0 ? "clean" : String(g.rules.word.prefix($0.letters))) }.joined(separator: "   ·   ")
             let good = g.history.filter(\.made), hard = good.max { $0.route.steps.count < $1.route.steps.count }
             stats = g.seats.map { ($0.name, "\($0.made)/\($0.tries)") } + [("Shots called", "\(g.history.filter { !$0.matching }.count)")]
             best = hard.map { "Shot of the day: " + $0.text }; bots = g.seats.contains(where: \.bot)
             reward = Profile.shared.award(m); return
         }
-        if m.mode == .brawl { won = m.winner == 0; title = m.winner == nil ? "Dead heat" : won ? "Brawl won!" : "Good game"; subtitle = "\(m.scores[0]) – \(m.scores[1])" }
+        if m.mode == .brawl { let t = m.owner.team; won = m.winner == t; title = m.winner == nil ? "Dead heat" : won ? "Brawl won!" : m.config.online ? "\(m.contenders[1 - t].name) wins!" : "Good game"; subtitle = "\(m.scores[t]) – \(m.scores[1 - t])"; bots = !m.config.online }
         else { won = p == 1; title = won ? "Last one dry!" : "Tagged out"; subtitle = "Placed #\(p) of \(m.mode == .royaleSquads ? "6 squads" : "\(m.contenders.count)")" }
         stats = [("Tags", "\(s.tags)"), ("Assists", "\(s.assists)"), ("Points dealt", "\(Int(s.damage))"), ("Accuracy", s.shots > 0 ? "\(min(100, s.hits * 100 / s.shots))%" : "–"), ("Beacon hits", "\(s.beaconHits)"), ("Longest tag", s.longest > 0 ? "\(Int(s.longest)) m" : "–"), ("Bank shots", "\(s.bankTags)"), ("Foam scavenged", "\(s.scavenged)")]
         reward = Profile.shared.award(m)
@@ -277,7 +278,9 @@ struct ResultInfo { var title: String, subtitle: String, won: Bool, stats: [(Str
 }
 struct ResultsView: View {
     @EnvironmentObject var app: AppModel
+    @ObservedObject var link: Link
     let r: ResultInfo
+    private var friend: String? { app.session?.online == true ? link.friend?.name ?? "your friend" : nil }
     var body: some View {
         NavScreen(initial: "again", back: { app.quit() }) {
             HStack(alignment: .top, spacing: 14) {
@@ -295,8 +298,9 @@ struct ResultsView: View {
                     HStack { Text("XP"); Spacer(); Text("+\(r.reward.total)").monospacedDigit() }.font(.toy(18))
                     if r.reward.after > r.reward.before { Text("Level \(r.reward.after)!").font(.toy(17)).foregroundStyle(Ink.sun) }
                     ForEach(r.reward.unlocks, id: \.self) { Text("Unlocked: \($0)").font(.label(12)).foregroundStyle(Ink.sun) }
-                    ToyButton(id: "again", title: "One more match", symbol: "arrow.clockwise", size: 15, wide: true) { app.again() }.padding(.top, 4)
-                    ToyButton(id: "home", title: "Home", symbol: "house.fill", color: Ink.cream, ink: Ink.navy, size: 15, wide: true) { app.quit() }
+                    if let f = friend { Text(link.askedAgain ? "Waiting for \(f)…" : link.friendWantsAgain ? "\(f) wants a rematch!" : "Rematch when you both say so").font(.label(12)).foregroundStyle(Ink.sun) }
+                    ToyButton(id: "again", title: friend == nil ? "One more match" : link.askedAgain ? "Asked" : "Rematch", symbol: link.askedAgain ? "hourglass" : "arrow.clockwise", size: 15, wide: true) { app.again() }.padding(.top, 4)
+                    ToyButton(id: "home", title: friend == nil ? "Home" : "Change game", symbol: friend == nil ? "house.fill" : "list.bullet", color: Ink.cream, ink: Ink.navy, size: 15, wide: true) { app.quit() }
                 }.foregroundStyle(.white).padding(16).frame(width: 250).dieCut(Ink.navy, radius: 22, edge: 4)
             }.padding(14).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black.opacity(0.35).ignoresSafeArea())
         }

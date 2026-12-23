@@ -40,6 +40,8 @@ targets:
         GCSupportsControllerUserInteraction: true
         GCSupportsGameMode: true
         GCSupportedGameControllers: [{ ProfileName: ExtendedGamepad }]
+        NSLocalNetworkUsageDescription: Finds another player's iPhone or iPad nearby so you can play against each other.
+        NSBonjourServices: [_dartsroyale._udp]
         NSMotionUsageDescription: Tilt your phone to fine-tune your aim. You can turn this off in Settings.
         UIApplicationSupportsIndirectInputEvents: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

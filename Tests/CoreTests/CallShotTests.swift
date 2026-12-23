@@ -210,7 +210,7 @@ final class CallShotTests: XCTestCase {
             let m = match(r, seed: seed); var seen = 0
             while !m.ended && m.time < 900 { m.step(player: Command()); m.events.removeAll(); if m.call.history.count > seen { seen = m.call.history.count; if !m.call.history.last!.matching, let k = m.call.call { calls.append((m, k)) } } }
         }
-        func gauss() -> Float { sqrt(-2 * log(max(1e-6, rng.f()))) * cos(2 * .pi * rng.f()) }
+        func gauss() -> Float { sqrt(-2 * DartsCore.log(max(1e-6, rng.f()))) * DartsCore.cos(2 * .pi * rng.f()) }
         func rate(fine: Bool, memory: Float) -> Int {
             var made = 0, n = 0
             for (m, k) in calls { for _ in 0..<12 {

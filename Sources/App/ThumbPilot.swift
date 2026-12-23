@@ -13,7 +13,7 @@ final class ThumbPilot {
     private var log: [String] = []
 
     func drive(_ m: Match, _ s: GameSession, aim: V3, dt: Float) {
-        guard let g = m.call, m.player.bot == nil else { phase = nil; return }
+        guard let g = m.call, m.yours else { phase = nil; return }
         let me = m.player, t = s.touch
         if g.phase != phase || g.up != seat { phase = g.phase; seat = g.up; clock = 0; settled = 0; pressed = false; history = []; t.clear(); if g.phase == .plan { ideas = [:]; goal = nil } }
         clock += dt
