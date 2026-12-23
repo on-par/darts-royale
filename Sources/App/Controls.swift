@@ -116,6 +116,8 @@ final class TouchState {
     private var held: Set<TouchButton> = [], tapped: Set<TouchButton> = []
     /// Main thread: which controls make sense right now.
     var onPhase: ((_ life: Life, _ canThrow: Bool) -> Void)?
+    /// Main thread: modes that only need a few buttons name them; nil means the usual rules.
+    var onButtons: ((Set<TouchButton>?) -> Void)?
     func setMove(_ v: V2, sprint s: Bool) { lock.lock(); move = v; sprint = s; lock.unlock() }
     func addLook(_ v: V2) { lock.lock(); look += v; lock.unlock() }
     func press(_ b: TouchButton) { lock.lock(); held.insert(b); tapped.insert(b); lock.unlock() }
@@ -147,7 +149,7 @@ final class TouchLayer: UIView {
     var settings = Settings() { didSet { setNeedsLayout() } }
     var onPause: (() -> Void)?, onCamera: (() -> Void)?
     var useVisible = false { didSet { if useVisible != oldValue { showButtons() } } }
-    private var life: Life?, canThrow = false
+    private var life: Life?, canThrow = false, only: Set<TouchButton>?
     private func setPhase(_ l: Life, _ t: Bool) {
         guard l != life || t != canThrow else { return }
         let moved = l != life
@@ -157,6 +159,7 @@ final class TouchLayer: UIView {
     /// Aboard the barge there is one big Launch button; on the glider only the stick. Everything else waits for the ground.
     private func showButtons() {
         for (b, v) in buttons {
+            if let only { v.isHidden = !only.contains(b); continue }
             switch life {
             case nil: v.isHidden = b != .pause
             case .aboard: v.isHidden = !(b == .pause || b == .use || b == .swap && canThrow)
@@ -199,6 +202,7 @@ final class TouchLayer: UIView {
         }
         showButtons()
         s.onPhase = { [weak self] in self?.setPhase($0, $1) }
+        s.onButtons = { [weak self] in guard let self, $0 != self.only else { return }; self.only = $0; self.showButtons() }
     }
     required init?(coder: NSCoder) { fatalError() }
 

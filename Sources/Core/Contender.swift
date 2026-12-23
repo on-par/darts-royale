@@ -65,6 +65,7 @@ final class Contender {
     var outfit: Int
     var stepDistance: Float = 0
     var bobPhase: Float = 0
+    var bend: Float = 0                     // Call Your Shot: how hard a disc curves, -1 left ... 1 right
     var cannon = 0                          // which of the barge's cannons fired them
 
     init(id: Int, name: String, team: Int, isPlayer: Bool) {
@@ -128,5 +129,7 @@ enum SimEvent {
     case targetHit(pos: V3, distance: Float, time: Float, drop: Float, offset: V2)
     case turret(V3), nearMiss(V3)
     case drill(started: Bool), tutorial(Int)
+    // Call Your Shot
+    case stepUp(Int), shotCalled(String), struck(Int, V3), verdict(made: Bool)
     case ended
 }

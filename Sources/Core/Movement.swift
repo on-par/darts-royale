@@ -255,17 +255,25 @@ extension Match {
         c.blaster = b
     }
 
-    private func fire(_ c: Contender, _ b: Blaster, _ power: Float, _ cmd: Command) {
-        let s = b.info
+    /// Where foam leaves from and which way it goes, before spread.
+    func shotLine(_ c: Contender, _ aimPoint: V3?) -> (from: V3, dir: V3) {
         var m = c.muzzle
         if let h = world.raycast(c.eye, m, radius: 0.05) { m = c.eye + (m - c.eye) * max(0, h.t - 0.1) }
         var dir = c.forward
-        if let a = cmd.aimPoint, simd_length(a - m) > 1.2, simd_dot(simd_normalize(a - m), c.forward) > 0.3 { dir = simd_normalize(a - m) }
+        if let a = aimPoint, simd_length(a - m) > 1.2, simd_dot(simd_normalize(a - m), c.forward) > 0.3 { dir = simd_normalize(a - m) }
+        return (m, dir)
+    }
+
+    private func fire(_ c: Contender, _ b: Blaster, _ power: Float, _ cmd: Command) {
+        let s = b.info
+        let (m, dir) = shotLine(c, cmd.aimPoint)
         let moving = simd_length(flat(c.vel))
         let loose: Float = (c.aiming ? 0.4 : 1) * (c.crouching ? 0.8 : 1) * (moving > 3 ? 1.25 : 1) * (c.onGround ? 1 : 1.9)
-        let curve: Float = s.family == .disc ? clampf(simd_dot(c.vel, rightOf(yaw: c.yaw)) / 4.9, -1, 1) * 0.95 : 0
+        // Called shots go exactly where they are pointed: a miss is yours, never the dice's
+        let called = mode == .callShot
+        let curve: Float = called ? callCurve(c) : s.family == .disc ? clampf(simd_dot(c.vel, rightOf(yaw: c.yaw)) / 4.9, -1, 1) * 0.95 : 0
         for i in 0..<s.pellets {
-            let k = b.spread * .pi / 180
+            let k = called ? 0 : b.spread * .pi / 180
             var yo: Float, po: Float
             if s.pellets > 1 {
                 yo = (Float(i) - Float(s.pellets - 1) / 2) * k * (c.aiming ? 0.6 : 1); po = rng.f(-0.25, 0.25) * k

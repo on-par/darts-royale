@@ -72,7 +72,7 @@ final class Worlds: ObservableObject {
     }
 }
 
-enum Screen: Equatable { case home, locker, settings, howTo, playing }
+enum Screen: Equatable { case home, callSetup, locker, settings, howTo, playing }
 
 final class AppModel: ObservableObject {
     @Published var screen = Screen.home
@@ -82,11 +82,14 @@ final class AppModel: ObservableObject {
     @Published var results: ResultInfo?
     private(set) var lastConfig: MatchConfig?
 
-    func play(_ mode: Mode, arena: Int = 0) {
+    func play(_ mode: Mode, arena: Int = 0, call: CallRules = CallRules()) {
         guard loading == nil else { return }
         let p = Profile.shared.data
         var c = MatchConfig(mode: mode, seed: UInt64(DebugLaunch.value("seed") ?? "") ?? UInt64.random(in: 1...UInt64.max), difficulty: p.settings.difficulty, playerName: p.name, loadout: p.loadout, arena: arena)
-        c.playerIsBot = DebugLaunch.has("bot")
+        c.playerIsBot = DebugLaunch.has("bot"); c.call = call
+        #if targetEnvironment(simulator)
+        if DebugLaunch.mode == .callShot { c.call.playerBots = c.playerIsBot; if let n = DebugLaunch.value("people").flatMap(Int.init) { c.call.humans = n } }
+        #endif
         start(c)
     }
     func start(_ c: MatchConfig) {
@@ -124,6 +127,7 @@ struct RootView: View {
                 switch app.screen {
                 case .home: HomeView()
                 case .locker: LockerView()
+                case .callSetup: CallSetupView()
                 case .settings: SettingsView { app.screen = .home }
                 case .howTo: HowToView { app.screen = .home }
                 case .playing: EmptyView()
@@ -137,7 +141,7 @@ struct RootView: View {
             #if targetEnvironment(simulator)
             if let j = DebugLaunch.value("look")?.data(using: .utf8), let o = try? JSONDecoder().decode(Outfit.self, from: j) { Profile.shared.data.outfit = o; if o.person == nil { Profile.shared.data.outfit.person = 0 } }
             #endif
-            if let s = DebugLaunch.value("screen") { app.screen = ["locker": .locker, "settings": .settings, "howto": .howTo][s] ?? .home }
+            if let s = DebugLaunch.value("screen") { app.screen = ["locker": .locker, "settings": .settings, "call": .callSetup, "howto": .howTo][s] ?? .home }
             if let m = DebugLaunch.mode { app.play(m, arena: Int(DebugLaunch.value("arena") ?? "") ?? 0) }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in if app.results == nil { app.session?.setPaused(true) } }

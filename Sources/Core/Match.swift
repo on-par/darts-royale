@@ -2,13 +2,14 @@ import Foundation
 import simd
 
 enum Mode: String, Codable, CaseIterable {
-    case royaleSolo, royaleSquads, brawl, range
+    case royaleSolo, royaleSquads, brawl, range, callShot
     var title: String {
         switch self {
         case .royaleSolo: return "Mini Royale — Solo"
         case .royaleSquads: return "Mini Royale — Squads"
         case .brawl: return "Backyard Brawl"
         case .range: return "Firing Range"
+        case .callShot: return "Call Your Shot"
         }
     }
     var isRoyale: Bool { self == .royaleSolo || self == .royaleSquads }
@@ -29,11 +30,13 @@ struct MatchConfig {
     var loadout = 6            // Brawl primary
     var arena = 0              // Brawl arena
     var playerIsBot = false    // attract mode and soak tests
+    var call = CallRules()
 }
 
 final class Match {
     static let dt: Float = 1 / 60
-    static let playerID = 0
+    /// Whose eyes and hands the device has. Always 0, except in Call Your Shot where the turn goes round.
+    var me = 0
 
     let config: MatchConfig
     let map: WorldMap
@@ -57,11 +60,12 @@ final class Match {
     static let bargeTime: Float = 20
     var lottery = Lottery(teams: 0, seed: 0)
     var range = RangeState()
+    var call: CallShot!
     private var nextID = 1
     private var captionCooldown: Float = 0
     private var announcedTen = false
 
-    var player: Contender { contenders[Match.playerID] }
+    var player: Contender { contenders[me] }
     var mode: Mode { config.mode }
 
     init(_ config: MatchConfig, map: WorldMap? = nil) {
@@ -73,6 +77,7 @@ final class Match {
         case .royaleSolo, .royaleSquads: setupRoyale()
         case .brawl: setupBrawl()
         case .range: setupRange()
+        case .callShot: setupCall()
         }
     }
 
@@ -226,6 +231,7 @@ final class Match {
         time += dt; tick += 1
         captionCooldown -= dt
         noises.removeAll { time - $0.time > 0.6 }
+        if mode == .callShot { stepCall(cmd, dt); return }
         if mode.isRoyale { stepBarge(dt) }
         for c in contenders {
             c.prevPos = c.pos
@@ -450,14 +456,7 @@ final class Match {
                     landAmmo(p, near: v.pos)
                 }
             } else if let w = wall {
-                let along = -simd_dot(simd_normalize(p.vel), w.normal)
-                let discSkip = p.family == .disc && along < 0.45
-                if p.bounces > 0 && p.gadget != .sock && (p.family == .ball || p.gadget == .burst || discSkip) {
-                    p.bounces -= 1
-                    p.vel = Ballistics.reflect(p.vel, w.normal, family: p.family)
-                    p.pos = w.point + w.normal * 0.03
-                    if p.family == .disc && w.normal.y > 0.7 { p.vel.y = max(p.vel.y, 0.6) }
-                    p.curve = 0
+                if Ballistics.bounce(&p, w) {
                     emit(.bounce(p.pos, p.family))
                 } else {
                     p.pos = w.point; p.spent = true

@@ -64,6 +64,13 @@ struct PadMapper {
     mutating func reset() { sprint = false; crouch = false; prev = PadState() }
 }
 
+/// Turns thumb travel into look angle.
+enum TouchLook {
+    static let perPoint: Float = 0.0052
+    /// Lining up a called shot: slow drags are fine work, quick ones still turn you round.
+    static func care(_ points: V2) -> Float { lerpf(0.3, 1, smooth(2, 16, simd_length(points))) }
+}
+
 /// Helps you track; never calculates the lead for you (docs/01).
 enum AimAssist {
     /// Returns a look-speed multiplier and a small rotational nudge that follows the target's apparent motion.

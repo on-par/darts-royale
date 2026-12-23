@@ -288,6 +288,17 @@ enum Ballistics {
         let r = v - 2 * simd_dot(v, n) * n
         return r * (family == .ball ? 0.8 : 0.85)
     }
+    /// Foam meets a wall: true if it bounced on, false if it is finished.
+    static func bounce(_ p: inout Projectile, _ w: RayHit) -> Bool {
+        let along = -simd_dot(simd_normalize(p.vel), w.normal), discSkip = p.family == .disc && along < 0.45
+        guard p.bounces > 0 && p.gadget != .sock && (p.family == .ball || p.gadget == .burst || discSkip) else { return false }
+        p.bounces -= 1
+        p.vel = reflect(p.vel, w.normal, family: p.family)
+        p.pos = w.point + w.normal * 0.03
+        if p.family == .disc && w.normal.y > 0.7 { p.vel.y = max(p.vel.y, 0.6) }
+        p.curve = 0
+        return true
+    }
     /// Time to cover a distance and the drop over it, by integration. Used for lead and hold-over.
     static func solve(family: Family, speed: Float, distance: Float) -> (time: Float, drop: Float) {
         var p = V3.zero, v = V3(0, 0, -speed), t: Float = 0

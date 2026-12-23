@@ -13,6 +13,8 @@ final class MatchRenderer {
     private let soakNode = SCNNode(), nextRing = SCNNode()
     private(set) var barge: BargeModel?
     private let ribbon = SCNNode()
+    private var yard: YardRenderer?
+    func struck(_ i: Int) { yard?.struck(i) }
     private var fx: [(node: SCNNode, life: Float, total: Float, vel: V3, grow: Float, spin: Float)] = []
     private var ribbonTrace: [Int: [V3]] = [:]
     var hidePlayer = false
@@ -24,6 +26,7 @@ final class MatchRenderer {
         match = m; self.paint = paint; self.outfit = outfit
         for c in m.contenders { addCharacter(c) }
         buildSoak(); buildTargets()
+        if let g = m.call { let y = YardRenderer(g); yard = y; root.addChildNode(y.root) }
         if m.mode.isRoyale { let b = BargeModel { $0.id == 0 ? outfit : Outfit.rival($0.outfit) }; barge = b; root.addChildNode(b.node) }
         root.addChildNode(ribbon)
         for (i, v) in m.map.vending.enumerated() where m.mode != .range { root.addChildNode(Self.vending(v, i)) }
@@ -43,7 +46,7 @@ final class MatchRenderer {
             let n = chars[c.id]!
             n.setBlaster(c.blaster, paint: c.id == 0 && c.blaster.tier < 4 ? paint : nil)
             n.update(c, dt: dt, alpha: alpha, distance: simd_length(c.pos - camera))
-            if c.id == 0 && hidePlayer { n.root.isHidden = true }
+            if c.id == match.me && hidePlayer { n.root.isHidden = true }
             if simd_length_squared(c.pos - camera) > 170 * 170 && c.life != .aboard { n.root.isHidden = true }
         }
         if chars.count > match.contenders.count { for k in chars.keys where !match.contenders.contains(where: { $0.id == k }) { chars[k]?.root.removeFromParentNode(); chars[k] = nil } }
@@ -51,6 +54,7 @@ final class MatchRenderer {
         if frame % 4 == 0 { updatePickups(camera) }
         for (_, n) in pickups where !n.isHidden { n.simdOrientation = simd_quatf(angle: match.time * 0.9 + n.simdPosition.x, axis: V3(0, 1, 0)) }
         updateChests(); updateForts(); updateSoak(); updateTargets(); updateFX(dt)
+        yard?.update(match, dt: dt, camera: camera)
         if let b = barge { if match.barge.t < 1.19 { b.update(match, alpha: alpha, dt: dt) } else { b.node.removeFromParentNode(); barge = nil } }
     }
     /// Somebody left through a cannon.
@@ -110,9 +114,9 @@ final class MatchRenderer {
                     let c = proto.clone(); c.name = "foam"; n!.addChildNode(c)
                     let t = SCNNode(); t.name = "trail"; t.castsShadow = false; n!.addChildNode(t); root.addChildNode(n!)
                 }
-                n!.childNode(withName: "trail", recursively: false)!.geometry = Self.trails[p.owner == 0 ? 0 : p.team == myTeam ? 1 : 2]
+                n!.childNode(withName: "trail", recursively: false)!.geometry = Self.trails[p.owner == match.me ? 0 : p.team == myTeam ? 1 : 2]
                 shots[p.id] = n
-                if let b = barrel, p.owner == 0, p.gadget == nil, p.age < 0.1 { eased[p.id] = Ease(offset: b.tip - p.origin, time: clampf(b.range * 0.7, 1, 9) / max(1, simd_length(p.vel))) }
+                if let b = barrel, p.owner == match.me, p.gadget == nil, p.age < 0.1 { eased[p.id] = Ease(offset: b.tip - p.origin, time: clampf(b.range * 0.7, 1, 9) / max(1, simd_length(p.vel))) }
             }
             let node = n!, sp = simd_length(p.vel)
             var pos = lerp3(p.prev, p.pos, alpha), d = safeNormalize(p.vel), from = p.origin
@@ -134,7 +138,7 @@ final class MatchRenderer {
             t.isHidden = len < 0.1
             t.simdScale = V3(1, max(0.01, len), 1)
             t.simdPosition = V3(0, 0, len / 2 + 0.05); t.simdOrientation = simd_quatf(angle: .pi / 2, axis: V3(1, 0, 0))
-            if match.mode == .range && p.owner == 0 && showRibbon && frame % 2 == 0 { ribbonTrace[p.id, default: [from]].append(pos) }
+            if (match.mode == .range || match.mode == .callShot) && p.owner == match.me && showRibbon && frame % 2 == 0 { ribbonTrace[p.id, default: [from]].append(pos) }
         }
         for (id, n) in shots where !live.contains(id) {
             n.isHidden = true; shots[id] = nil; eased[id] = nil; shotPool[n.name!, default: []].append(n)
@@ -312,10 +316,10 @@ final class MatchRenderer {
         root.addChildNode(soakNode)
         let r = SCNTorus(ringRadius: 1, pipeRadius: 0.004); r.ringSegmentCount = 96; r.materials = [Materials.flatGlow(.white, alpha: 0.5)]; nextRing.geometry = r; nextRing.castsShadow = false
         root.addChildNode(nextRing)
-        soakNode.isHidden = match.mode == .range; nextRing.isHidden = true
+        soakNode.isHidden = match.mode == .range || match.mode == .callShot; nextRing.isHidden = true
     }
     private func updateSoak() {
-        guard match.mode != .range else { return }
+        guard match.mode != .range, match.mode != .callShot else { return }
         let s = match.soak
         // From the air the far-off wall only shimmers; it matters once you are down
         soakNode.isHidden = match.player.life == .aboard || match.player.life == .gliding && s.stage == 0 && !s.shrinking
