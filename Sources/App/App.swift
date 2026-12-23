@@ -137,6 +137,9 @@ struct RootView: View {
         }
         .environmentObject(app)
         .onAppear {
+            #if targetEnvironment(simulator)
+            Profile.shared.data.settings.quality = DebugLaunch.value("quality").flatMap(Int.init).flatMap(Quality.init(rawValue:)) ?? .high
+            #endif
             worlds.preload(); AudioEngine.shared.setMusic(true)
             #if targetEnvironment(simulator)
             if let j = DebugLaunch.value("look")?.data(using: .utf8), let o = try? JSONDecoder().decode(Outfit.self, from: j) { Profile.shared.data.outfit = o; if o.person == nil { Profile.shared.data.outfit.person = 0 } }
@@ -168,12 +171,15 @@ struct MenuBackdrop: UIViewRepresentable {
     let world: WorldRenderer
     let locker: Bool, portrait: Bool
     @ObservedObject var profile = Profile.shared
-    final class Coord: NSObject, SCNSceneRendererDelegate {
+    final class Coord: NSObject, PipelineSource {
+        var hasSea: Bool { world?.hasSea ?? false }
+        var shutter: Float { 0 }
+        var movers: [Mover] { (figure.map { [Mover($0.root, V3(0, 1.02, 0), V3(0.75, 0.98, 0.85))] } ?? []) + (world?.movers ?? []) }
         let scene = SCNScene(), cam = SCNNode(), stage = SCNNode()
         var figure: CharacterNode?, dummy = Contender(id: 0, name: "", team: 0, isPlayer: false)
         var key = "", locker = false, portrait = false, t: Float = 0, last: TimeInterval = 0, blend: Float = 0, near: Float = 0
         weak var world: WorldRenderer?
-        func renderer(_ r: SCNSceneRenderer, updateAtTime time: TimeInterval) {
+        func frame(_ r: SCNSceneRenderer, at time: TimeInterval) {
             if last == 0 { last = time }
             let dt = Float(min(0.1, time - last)); last = time; t += dt
             SCNTransaction.begin(); SCNTransaction.animationDuration = 0; defer { SCNTransaction.commit() }
@@ -200,15 +206,14 @@ struct MenuBackdrop: UIViewRepresentable {
         }
     }
     func makeCoordinator() -> Coord { Coord() }
-    func makeUIView(context: Context) -> SCNView {
-        let v = SCNView(), c = context.coordinator
+    func makeUIView(context: Context) -> PipelineView {
+        let c = context.coordinator
         c.world = world; world.attach(to: c.scene, quality: profile.data.settings.quality)
-        let cam = SCNCamera(); cam.fieldOfView = 44; cam.projectionDirection = .vertical; cam.zNear = 0.1; cam.zFar = 900; cam.wantsHDR = true; cam.wantsExposureAdaptation = false; cam.bloomIntensity = 0.35; cam.bloomThreshold = 1; cam.saturation = 1.04; cam.contrast = 0.06
+        let cam = SCNCamera(); cam.fieldOfView = 44; cam.projectionDirection = .vertical; cam.zNear = 0.1; cam.zFar = 900;
         c.cam.camera = cam; c.scene.rootNode.addChildNode(c.cam)
         c.refresh(profile.data); c.locker = locker; c.portrait = portrait
-        v.scene = c.scene; v.pointOfView = c.cam; v.delegate = c; v.isPlaying = true; v.rendersContinuously = true; v.preferredFramesPerSecond = 60; v.antialiasingMode = .multisampling4X
-        v.isUserInteractionEnabled = false; v.accessibilityElementsHidden = true
+        let v = PipelineView(scene: c.scene, camera: c.cam); v.source = c; v.quality = profile.data.settings.quality; v.accessibilityElementsHidden = true
         return v
     }
-    func updateUIView(_ v: SCNView, context: Context) { context.coordinator.locker = locker; context.coordinator.portrait = portrait; context.coordinator.refresh(profile.data) }
+    func updateUIView(_ v: PipelineView, context: Context) { v.quality = profile.data.settings.quality; context.coordinator.locker = locker; context.coordinator.portrait = portrait; context.coordinator.refresh(profile.data) }
 }

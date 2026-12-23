@@ -190,7 +190,7 @@ struct SettingsView: View {
                             toggle("cues", "Show sound directions", "Marks nearby blasters around the reticle", \.soundCues); toggle("subs", "Commentary captions", nil, \.subtitles); toggle("voice", "Read commentary aloud", nil, \.voice)
                             toggle("motion", "Reduce motion", "No head bob, kick or shake", \.reduceMotion); toggle("haptics", "Vibration", nil, \.haptics)
                             head("Sound and picture")
-                            slide("vol", "Volume", \.volume, 0...1); slide("mus", "Music", \.music, 0...1); pick("q", "Graphics", Quality.allCases.map(\.name), \.quality.index); toggle("fps", "60 frames per second", "Turn off to save battery", \.fps60)
+                            slide("vol", "Volume", \.volume, 0...1); slide("mus", "Music", \.music, 0...1); pick("q", "Graphics", Quality.allCases.map(\.name), \.quality.index); toggle("blur", "Motion blur", "Eases off while you aim. Not used on Battery graphics", \.blur); toggle("fps", "60 frames per second", "Turn off to save battery", \.fps60)
                         }.padding(16)
                     }.dieCut(Ink.cream, radius: 20, edge: 4)
                 }.padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: 760).frame(maxWidth: .infinity)

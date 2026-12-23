@@ -10,25 +10,22 @@ enum Quality: Int, Codable, CaseIterable { case low, medium, high
 final class WorldRenderer {
     let map: WorldMap
     let root = SCNNode()
-    let sky: UIImage
     let miniMap: UIImage
     private let sun = SCNNode()
     private var wheel: SCNNode?, lamp: SCNNode?
 
     init(_ map: WorldMap) {
         self.map = map
-        sky = Self.skyImage
         miniMap = Self.paintGround(map, px: 512, buildings: true)
         buildChunks(); buildGround(); buildSea(); buildLights(); buildMovers()
     }
 
     func attach(to scene: SCNScene, quality: Quality) {
         scene.rootNode.addChildNode(root)
-        scene.background.contents = sky
-        scene.lightingEnvironment.contents = sky
-        scene.lightingEnvironment.intensity = 0.95
-        scene.fogColor = UIColor(red: 0.74, green: 0.86, blue: 0.95, alpha: 1)
-        scene.fogStartDistance = 90; scene.fogEndDistance = 420; scene.fogDensityExponent = 1.4
+        // The sky itself, the air and the sea's reflections are drawn by Post.metal; this is the light they cast
+        scene.background.contents = nil
+        scene.lightingEnvironment.contents = Forge.shared.cube
+        scene.lightingEnvironment.intensity = 1.0
         apply(quality)
     }
     func apply(_ q: Quality) {
@@ -36,7 +33,7 @@ final class WorldRenderer {
         l.shadowMapSize = [CGSize(width: 1024, height: 1024), CGSize(width: 1536, height: 1536), CGSize(width: 2048, height: 2048)][q.rawValue]
         l.shadowCascadeCount = [1, 2, 3][q.rawValue]
         l.maximumShadowDistance = [28, 48, 80][q.rawValue]
-        l.shadowSampleCount = [2, 4, 8][q.rawValue]
+        l.shadowSampleCount = [4, 8, 16][q.rawValue]
     }
 
     private func buildChunks() {
@@ -73,8 +70,9 @@ final class WorldRenderer {
         mat.lightingModel = .physicallyBased
         mat.diffuse.contents = Self.paintGround(map, px: map.extent > 100 ? 3072 : 2048, buildings: false)
         mat.diffuse.mipFilter = .linear; mat.diffuse.maxAnisotropy = 8
+        Forge.dress(mat, layer: 13)
         mat.roughness.contents = 0.94; mat.metalness.contents = 0.0
-        mat.shaderModifiers = [.geometry: "#pragma varyings\nfloat3 wpos;\n#pragma body\nout.wpos = _geometry.position.xyz;", .surface: """
+        mat.shaderModifiers = [.geometry: "#pragma varyings\nfloat3 wpos;\n#pragma body\nout.wpos = _geometry.position.xyz;", .surface: Forge.arguments + """
         #pragma declaration
         float gr_hash(float2 p) { p = fract(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float gr_noise(float2 p) { float2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -93,7 +91,15 @@ final class WorldRenderer {
             float seam = 1.0 - smoothstep(0.0, 0.035, abs(gr_noise(p * 0.55 + gr_noise(p * 2.3) * 0.35) - 0.5));
             _surface.diffuse.rgb *= 1.0 + grey * (near * stone - seam * 0.32 * smoothstep(0.35, 0.6, gr_noise(p * 0.13)));
             _surface.roughness = mix(_surface.roughness, 0.80, grey);
-            _surface.diffuse.rgb *= mix(1.0, mix(0.86 + 0.28 * fine, 0.62 + 0.74 * fine, g), near) * (0.88 + 0.24 * broad);
+            _surface.diffuse.rgb *= mix(1.0, 0.92 + 0.16 * fine, near) * (0.88 + 0.24 * broad);
+            // Grass, sand, asphalt or packed earth, chosen by the painted colour; two scales hide the repeat
+            float3 sc = _surface.diffuse.rgb; float sandy = (1.0 - g) * (1.0 - grey) * smoothstep(0.10, 0.26, sc.r - sc.b) * smoothstep(0.38, 0.55, sc.r);
+            constexpr sampler ds(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
+            float2 pr = float2(p.x * 0.866 - p.y * 0.5, p.x * 0.5 + p.y * 0.866); float mx = smoothstep(0.35, 0.65, gr_noise(p * 0.31));
+            float4 dg = mix(detail.sample(ds, p / 2.6, 9), detail.sample(ds, pr / 3.7, 9), mx), da = detail.sample(ds, p / 2.4, 12), ds2 = mix(detail.sample(ds, p / 2.2, 11), detail.sample(ds, pr / 3.1, 11), mx), de = detail.sample(ds, p / 2.5, 13);
+            float4 dt = mix(mix(mix(de, ds2, sandy), da, grey), dg, g); float2 nn = (dt.xy * 2.0 - 1.0) * relief;
+            _surface.normal = normalize(_surface.normal + (scn_node.modelViewTransform * float4(nn.x, 0.0, nn.y, 0.0)).xyz);
+            _surface.diffuse.rgb *= dt.a * 2.0; _surface.roughness = dt.b;
         }
         """]
         let node = SCNNode(geometry: m.geometry(mat)); node.castsShadow = false
@@ -104,13 +110,9 @@ final class WorldRenderer {
         guard map.extent > 100 else { return }
         let g = SCNPlane(width: 1600, height: 1600), mat = SCNMaterial()
         mat.lightingModel = .physicallyBased; mat.diffuse.contents = UIColor(red: 0.05, green: 0.42, blue: 0.55, alpha: 1)
-        mat.roughness.contents = 0.12; mat.metalness.contents = 0.0; mat.transparency = 0.93
+        mat.roughness.contents = 0.9; mat.metalness.contents = 0.0     // Post.metal adds the mirror; this is only the colour of the water
         mat.shaderModifiers = [.geometry: "#pragma varyings\nfloat3 wpos;\n#pragma body\nout.wpos = (scn_node.modelTransform * _geometry.position).xyz;", .surface: """
         float2 p = in.wpos.xz; float t = scn_frame.time;
-        float fade = 1.0 / (1.0 + length(_surface.position) * 0.03);
-        float2 d = float2(cos(p.x * 0.9 + t * 1.1 + sin(p.y * 0.5)) + 0.6 * cos(p.x * 2.3 - t * 1.7 + p.y), cos(p.y * 1.1 + t * 0.9 + sin(p.x * 0.6)) + 0.6 * cos(p.y * 2.7 + t * 1.9 - p.x));
-        float3 wn = normalize(float3(d.x * 0.10 * fade, 1.0, d.y * 0.10 * fade));
-        _surface.normal = normalize((scn_frame.viewTransform * float4(wn, 0.0)).xyz);
         float shore = smoothstep(148.0, 128.0, p.y) * step(-160.0, p.x) * step(p.x, 160.0);
         float foam = smoothstep(0.72, 1.0, sin(p.y * 0.8 + t * 0.8 + sin(p.x * 0.25) * 1.5) * 0.5 + 0.5) * shore;
         _surface.diffuse.rgb = mix(mix(_surface.diffuse.rgb, float3(0.16, 0.66, 0.68), shore), float3(0.95), foam * 0.7);
@@ -138,11 +140,11 @@ final class WorldRenderer {
 
     private func buildLights() {
         let l = SCNLight()
-        l.type = .directional; l.intensity = 2100; l.color = UIColor(red: 1, green: 0.90, blue: 0.72, alpha: 1)
+        l.type = .directional; l.intensity = 3300; l.color = UIColor(red: 1, green: 0.93, blue: 0.82, alpha: 1)
         l.castsShadow = true; l.shadowMode = DebugLaunch.has("deferred") ? .deferred : .forward; l.automaticallyAdjustsShadowProjection = true
-        l.shadowRadius = 2.5; l.zFar = 400; l.zNear = 1; l.orthographicScale = 60; l.shadowColor = UIColor(red: 0.05, green: 0.1, blue: 0.22, alpha: 0.62); l.shadowBias = 1.2
+        l.shadowRadius = 2.5; l.zFar = 400; l.zNear = 1; l.orthographicScale = 60; l.shadowColor = UIColor(white: 0, alpha: 0.94); l.shadowBias = 1.2
         sun.light = l
-        sun.simdOrientation = simd_quatf(angle: 0.75, axis: V3(0, 1, 0)) * simd_quatf(angle: -0.83, axis: V3(1, 0, 0))
+        sun.simdOrientation = Forge.sunTurn
         root.addChildNode(sun)
     }
 
@@ -184,6 +186,9 @@ final class WorldRenderer {
             root.addChildNode(n); lamp = n
         }
     }
+
+    var movers: [Mover] { wheel.map { w in [Mover(w, .zero, V3(12, 12, 1.7))] } ?? [] }
+    var hasSea: Bool { map.extent > 100 }
 
     func update(_ t: Float) {
         if let w = wheel {
@@ -252,44 +257,6 @@ final class WorldRenderer {
             }
         }
     }
-
-    /// Clear summer sky with fair-weather cumulus, painted once and reused for reflections.
-    static let skyImage: UIImage = {
-        let w = 1280, h = 640
-        var px = [UInt8](repeating: 255, count: w * h * 4)
-        func hash(_ x: Int, _ y: Int, _ z: Int) -> Float { var n = UInt32(truncatingIfNeeded: x &* 374761393 &+ y &* 668265263 &+ z &* 2147483647); n = (n ^ (n >> 13)) &* 1274126177; return Float((n ^ (n >> 16)) & 0xFFFF) / 65535 }
-        func noise(_ p: V3) -> Float {
-            let i = floor(p), f = p - i, u = f * f * (V3(repeating: 3) - 2 * f), x = Int(i.x), y = Int(i.y), z = Int(i.z)
-            func l(_ dy: Int, _ dz: Int) -> Float { lerpf(hash(x, y + dy, z + dz), hash(x + 1, y + dy, z + dz), u.x) }
-            return lerpf(lerpf(l(0, 0), l(1, 0), u.y), lerpf(l(0, 1), l(1, 1), u.y), u.z)
-        }
-        func fbm(_ p: V3) -> Float { var a: Float = 0.5, s: Float = 0, q = p; for _ in 0..<5 { s += a * noise(q); q = q * 2.03 + V3(3.1, 1.7, 5.2); a *= 0.5 }; return s }
-        let sunDir = simd_normalize(V3(0.46, 0.74, 0.49))
-        px.withUnsafeMutableBufferPointer { b in
-            let buf = UncheckedBox(b)
-            DispatchQueue.concurrentPerform(iterations: h) { j in
-                let el = (0.5 - Float(j) / Float(h)) * .pi
-                for i in 0..<w {
-                    let az = Float(i) / Float(w) * 2 * .pi, d = V3(cos(el) * sin(az), sin(el), -cos(el) * cos(az))
-                    let up = max(0, d.y)
-                    var c = lerp3(V3(0.80, 0.90, 0.96), V3(0.20, 0.50, 0.86), pow(up, 0.55))
-                    if d.y < 0 { c = lerp3(V3(0.80, 0.90, 0.96), V3(0.46, 0.55, 0.42), smooth(0.12, 0.4, -d.y)) }
-                    let s = max(0, simd_dot(d, sunDir))
-                    c += V3(1, 0.86, 0.6) * (pow(s, 12) * 0.22 + pow(s, 420) * 2.4)
-                    if d.y > 0.01 {
-                        let p = d / (d.y + 0.16) * 1.15, n = fbm(V3(p.x * 1.5, 0.3, p.z * 1.5))
-                        let k = smooth(0.50, 0.66, n) * smooth(0.015, 0.16, d.y)
-                        let lit = clampf(1 - (fbm(V3(p.x * 1.5 + 0.13, 0.3, p.z * 1.5 + 0.16)) - n) * -2.2 - 0.03, 0.88, 1.06)
-                        c = lerp3(c, V3(1.0, 0.985, 0.96) * lit, k * 0.93)
-                    }
-                    let o = (j * w + i) * 4
-                    buf.value[o] = UInt8(clampf(c.x, 0, 1) * 255); buf.value[o + 1] = UInt8(clampf(c.y, 0, 1) * 255); buf.value[o + 2] = UInt8(clampf(c.z, 0, 1) * 255)
-                }
-            }
-        }
-        let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
-        return UIImage(cgImage: ctx.makeImage()!)
-    }()
 }
 
 struct UncheckedBox<T>: @unchecked Sendable { let value: T; init(_ v: T) { value = v } }

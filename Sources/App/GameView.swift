@@ -41,20 +41,19 @@ struct PauseView: View {
     }
 }
 
-/// SCNView plus the UIKit touch layer.
+/// The rendered scene plus the UIKit touch layer.
 struct Stage: UIViewRepresentable {
     let session: GameSession
     let pad: Bool, active: Bool
     final class Host: UIView {
-        let scn = SCNView(); let touch: TouchLayer
+        let scn: PipelineView, touch: TouchLayer; private let session: GameSession
         init(_ s: GameSession) {
-            touch = TouchLayer(s.touch); super.init(frame: .zero)
-            scn.scene = s.scene; scn.pointOfView = s.cameraNode; scn.delegate = s; scn.isPlaying = true; scn.rendersContinuously = true; scn.isUserInteractionEnabled = false
-            if DebugLaunch.has("stats") { scn.showsStatistics = true }
+            touch = TouchLayer(s.touch); scn = PipelineView(scene: s.scene, camera: s.cameraNode); session = s; super.init(frame: .zero)
+            scn.source = s
             addSubview(scn); addSubview(touch)
         }
         required init?(coder: NSCoder) { fatalError() }
-        override func layoutSubviews() { super.layoutSubviews(); scn.frame = bounds; touch.frame = bounds }
+        override func layoutSubviews() { super.layoutSubviews(); scn.frame = bounds; touch.frame = bounds; session.viewSize = bounds.size }
     }
     func makeUIView(context: Context) -> Host {
         let h = Host(session)
@@ -66,9 +65,6 @@ struct Stage: UIViewRepresentable {
         let s = session.settings
         h.touch.settings = s
         if h.touch.isHidden != (pad || !active) { h.touch.isHidden = pad || !active; h.touch.reset() }
-        h.scn.preferredFramesPerSecond = s.fps60 ? 60 : 30
-        h.scn.antialiasingMode = s.quality == .low ? .none : s.quality == .medium ? .multisampling2X : .multisampling4X
-        let native = h.traitCollection.displayScale > 0 ? h.traitCollection.displayScale : 2
-        h.scn.contentScaleFactor = s.quality == .low ? min(native, 1.5) : s.quality == .medium ? min(native, 2) : min(native, 2.5)
+        h.scn.fps = s.fps60 ? 60 : 30; h.scn.quality = s.quality
     }
 }

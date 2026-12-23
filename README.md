@@ -76,6 +76,7 @@ Build products, simulators and captures live on the T7 in `DartsT7.sparsebundle`
 | 11 | [Production Roadmap](docs/11-production-roadmap.md) | Stages, team, smaller paths, next steps |
 | 12 | [Risks and Open Questions](docs/12-risks-and-open-questions.md) | Decisions made, risk register, questions to answer |
 | 14 | [The Marlow Point Games](docs/14-games-and-events.md) | **Current direction:** the sports-game identity, five events, Call Your Shot rules |
+| 15 | [Rendering](docs/15-rendering.md) | How a frame is drawn, generated sky and materials, quality settings |
 | 13 | [Research Notes and Sources](docs/13-research-notes.md) | Findings, confidence levels, links, and what was not verified |
 
 Suggested reading order for a first pass: 14, then 00, 01, 05, 11, 12.
