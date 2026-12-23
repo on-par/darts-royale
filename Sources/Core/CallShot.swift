@@ -8,12 +8,33 @@ enum AimLine: Int, Codable, CaseIterable {
     var name: String { ["To first touch", "Whole path", "Off"][rawValue] }
 }
 
+enum CallPlace: Int, Codable, CaseIterable {
+    case tour, beach, golf, docks, square
+    var name: String { ["Tour", "Beach", "Crazy golf", "Docks", "Old Town"][rawValue] }
+    static let yards: [CallPlace] = [.beach, .golf, .docks, .square]
+}
+
+/// Lou's twists: some turns come with one extra rule, the same for everybody.
+enum CallTwist: Int, CaseIterable {
+    case bank, breeze, double, superball, far, blind
+    static let longShot: Float = 16
+    var name: String { ["Bank on it", "Sea breeze", "Double trouble", "Superball", "Long shot", "Eyes only"][rawValue] }
+    var rule: String { ["Must bounce off something", "The wind pushes your foam", "Fail to match: two letters", "Five bounces, one blaster", "From 16 metres or more", "No aim line when it counts"][rawValue] }
+    var patter: String {
+        ["Bank on it! This one has to bounce off something on the way.", "Feel that? There's a sea breeze, and it's pushing the foam about.", "Double trouble. Fail to match this one and it's two letters.",
+         "Out comes the Superball. Five bounces. Do the geometry.", "Long shot! Sixteen metres or more, please.", "Eyes only. No aim line when it counts."][rawValue]
+    }
+}
+
 struct CallRules {
     var humans = 1, bots = 1
     var word = "FOAM"
     var line = AimLine.short
+    var place = CallPlace.beach
+    var twists = false
     var playerBots = false          // tests and attract mode: every seat is a bot
-    static let blasters = ["gumball", "skimmer", "popper"]
+    static let blasters = ["gumball", "skimmer", "popper", "dip"]
+    static let maxSteps = 4
     static let planTime: Float = 75, attemptTime: Float = 30
     static let maxRun = 3, maxTurns = 30
     static let glimpse: Float = 3         // seconds a matcher is shown the called path
@@ -28,7 +49,13 @@ final class CallShot {
         var path: [V3]
     }
 
-    let rules: CallRules, yard: CallYard
+    let rules: CallRules, yards: [CallYard]             // a tour visits them in this order
+    fileprivate(set) var stop = 0
+    var yard: CallYard { yards[stop] }
+    fileprivate(set) var twist: CallTwist?
+    /// How much of the aim line an attempt gets.
+    var line: AimLine { twist == .blind ? .off : rules.line }
+    var cost: Int { twist == .double ? 2 : 1 }
     fileprivate(set) var seats: [Seat] = []
     fileprivate(set) var phase = Phase.pass
     fileprivate(set) var caller = 0, up = 0
@@ -39,19 +66,19 @@ final class CallShot {
     fileprivate(set) var problem: String?               // why it cannot be called yet
     fileprivate(set) var flown = ShotRoute()
     fileprivate(set) var made = false, why = "", nearest: Float = 99
-    fileprivate(set) var history: [(seat: Int, route: ShotRoute, made: Bool, matching: Bool)] = []
+    fileprivate(set) var history: [(seat: Int, route: ShotRoute, made: Bool, matching: Bool, text: String)] = []
     fileprivate var used: Set<String> = [], queue: [Int] = [], someoneMissed = false, run = 0, turns = 0
     fileprivate var holder: Int?                        // which person has the device
     fileprivate var last = Command(), shot: Projectile?
-    fileprivate var brain = CallBrain()
+    fileprivate var brain = CallBrain(), popped: [Int: Float] = [:], lastTwist: CallTwist?
     var active: [Int] { seats.indices.filter { seats[$0].letters < rules.word.count } }
     /// 1 ... 0 while someone about to match is being shown the shot.
     var glimpse: Float { phase == .attempt && up != caller ? clampf((timer - CallRules.attemptTime + CallRules.glimpse) / 0.6, 0, 1) : 0 }
     /// The called route, or the one about to be.
     var route: ShotRoute? { call?.route ?? (preview.flatMap { $0.route.target >= 0 ? $0.route : nil }) }
 
-    init(_ r: CallRules, _ y: CallYard) { rules = r; yard = y }
-    fileprivate func key(_ r: ShotRoute, _ spec: Int) -> String { yard.sentence(r) + "|\(Arsenal.all[spec].family.rawValue)" }
+    init(_ r: CallRules, _ y: [CallYard]) { rules = r; yards = y }
+    fileprivate func key(_ r: ShotRoute, _ spec: Int) -> String { "\(stop)|" + yard.sentence(r) + "|\(Arsenal.all[spec].family.rawValue)" }
 }
 
 /// How a bot thinks: it throws imaginary shots with the real physics, then makes a human mess of the one it picks.
@@ -63,16 +90,18 @@ struct CallBrain {
 
 extension Match {
     func setupCall() {
-        let r = config.call, yard = CallYard(terrain: world.terrain)
-        world.dynamic = yard.colliders
-        call = CallShot(r, yard)
+        let r = config.call
+        var stops = r.place == .tour ? CallPlace.yards : [r.place]
+        for i in stops.indices.dropLast() { stops.swapAt(i, i + rng.int(stops.count - i)) }
+        call = CallShot(r, stops.map { CallYard($0, terrain: world.terrain) })
+        world.dynamic = call.yard.colliders
         var names = Lines.names
         for i in 0..<max(2, r.humans + r.bots) {
             let bot = i >= r.humans || r.playerBots
             let n = !bot ? (i == 0 ? config.playerName : "Player \(i + 1)") : names.remove(at: rng.int(names.count))
             let c = Contender(id: i, name: n, team: i, isPlayer: !bot)
             c.infinite = true; c.outfit = i * 5 + 2
-            c.hands = CallRules.blasters.map { Blaster(Arsenal.index($0)) }
+            c.hands = kit
             let s = config.difficulty.skill
             if bot { c.bot = BotBrain(skill: rng.f(s.0, s.1), seed: rng.next()) }
             contenders.append(c)
@@ -83,11 +112,14 @@ extension Match {
         say("Lou", "Call a shot, make the shot, and everybody else has to copy it. First one to spell \(r.word) buys the ice cream.", force: true)
         startTurn(0, fresh: true)
     }
-    /// Everyone who is not up watches from beside the pier.
+    /// What everybody is holding this turn.
+    private var kit: [Blaster] { (call.twist == .superball ? ["superball"] : CallRules.blasters).map { Blaster(Arsenal.index($0)) } }
+    /// Everyone who is not up watches from the side.
     private func sideline(_ c: Contender) {
-        c.pos = V3(11 + Float(c.id % 2) * 1.1, 0, 122.5 + Float(c.id) * 1.3); c.pos.y = groundY(c.pos, maxY: 2).y
+        let y = call.yard, k = Float(c.id), across = V3(y.benchStep.z, 0, -y.benchStep.x)
+        c.pos = y.bench + y.benchStep * k + safeNormalize(across) * Float(c.id % 2) * 1.1; c.pos.y = groundY(c.pos, maxY: 2).y
         c.prevPos = c.pos; c.vel = .zero; c.aiming = false; c.last = Command(); c.life = .active
-        c.yaw = yawPitch(flat(V3(25, 0, 122) - c.pos)).yaw; c.pitch = 0
+        c.yaw = yawPitch(flat((y.start + y.centre) / 2 - c.pos)).yaw; c.pitch = 0
     }
 
     // MARK: Turns
@@ -98,7 +130,7 @@ extension Match {
         g.up = seat; me = seat
         let c = contenders[seat]
         c.crouching = false; c.vel = .zero; c.onGround = true; c.reloading = 0; c.switching = 0; c.bend = 0; c.aiming = false
-        for i in c.hands.indices { c.hands[i] = Blaster(c.hands[i].spec) }
+        c.hands = kit; c.active = min(c.active, c.hands.count - 1)
         g.preview = nil; g.shot = nil; g.flown = ShotRoute(); g.nearest = 99; g.last = Command(); g.last.fire = true; g.last.interact = true
     }
     /// Passing the device only matters when somebody else was holding it.
@@ -116,16 +148,29 @@ extension Match {
         g.turns += 1
         if g.turns > CallRules.maxTurns { finish(); return }
         g.run = fresh ? 1 : g.run + 1
+        var news = ""
+        // On tour, everybody calls once in each place and then the games move on
+        if fresh && g.turns > 1 && seat <= g.caller && g.yards.count > 1 {
+            g.stop = (g.stop + 1) % g.yards.count
+            world.dynamic = g.yard.colliders; projectiles.removeAll(); g.popped = [:]
+            for c in contenders { sideline(c) }
+            news = "Pack it up, we're moving to \(g.yard.place == .docks ? "the docks" : g.yard.place == .beach ? "the beach" : g.yard.place == .golf ? "crazy golf" : "Old Town square"). "
+        }
+        // The first call is always a plain one, and the same twist never comes twice running
+        g.twist = g.rules.twists && g.turns > 1 && rng.chance(0.55) ? rng.pick(CallTwist.allCases.filter { $0 != g.lastTwist }) : nil
+        if let t = g.twist { g.lastTwist = t; news += t.patter }
+        if !news.isEmpty { say("Lou", news.trimmingCharacters(in: .whitespaces), force: true) }
+        g.yard.wind = g.twist == .breeze ? rightOf(yaw: g.yard.yaw) * (rng.chance(0.5) ? 5 : -5) : .zero
         g.caller = seat; g.call = nil; g.someoneMissed = false; g.secondTry = false; g.problem = nil
         stepUp(seat)
         let c = contenders[seat]
-        c.pos = V3(25, 0, 118); c.pos.y = groundY(c.pos, maxY: 2).y; c.prevPos = c.pos
+        c.pos = g.yard.start; c.pos.y = groundY(c.pos, maxY: 2).y; c.prevPos = c.pos
         face(c, from: c.pos)
         if g.seats[seat].bot { newIdeaSpot(c) }
         handOver(.plan)
     }
     /// Everyone starts an attempt looking at the middle of the yard, the caller included: remembering the aim is part of the shot.
-    private func face(_ c: Contender, from p: V3) { let a = yawPitch(CallYard.centre - (p + V3(0, 1.6, 0))); c.yaw = a.yaw; c.pitch = a.pitch }
+    private func face(_ c: Contender, from p: V3) { let a = yawPitch(call.yard.centre - (p + V3(0, 1.6, 0))); c.yaw = a.yaw; c.pitch = a.pitch }
     private func startAttempt(_ seat: Int) {
         let g = call!, k = g.call!
         stepUp(seat)
@@ -153,12 +198,12 @@ extension Match {
             return
         }
         if !g.made {
-            if g.seats[g.up].letters == g.rules.word.count - 1 && !g.secondTry {
+            if g.seats[g.up].letters + g.cost >= g.rules.word.count && !g.secondTry {
                 g.secondTry = true
-                say("Lou", "Last letter, so \(g.seats[g.up].name) gets a second try. House rules.", force: true)
+                say("Lou", "That would be the end, so \(g.seats[g.up].name) gets a second try. House rules.", force: true)
                 startAttempt(g.up); return
             }
-            g.seats[g.up].letters += 1; g.someoneMissed = true
+            g.seats[g.up].letters = min(g.rules.word.count, g.seats[g.up].letters + g.cost); g.someoneMissed = true
         }
         g.secondTry = false
         if g.active.count <= 1 { finish(); return }
@@ -169,7 +214,7 @@ extension Match {
     private func finish() {
         let g = call!, best = g.seats.map(\.letters).min()!, w = g.seats.indices.filter { g.seats[$0].letters == best }
         g.phase = .over; ended = true; winner = w.count == 1 ? w[0] : nil
-        if let i = winner { stepUp(i); g.phase = .over; let c = contenders[i]; c.pos = V3(25, 0, 118); c.pos.y = groundY(c.pos, maxY: 2).y; c.prevPos = c.pos; face(c, from: c.pos); emit(.stepUp(i)) }
+        if let i = winner { stepUp(i); g.phase = .over; let c = contenders[i]; c.pos = g.yard.start; c.pos.y = groundY(c.pos, maxY: 2).y; c.prevPos = c.pos; face(c, from: c.pos); emit(.stepUp(i)) }
         say("Lou", winner.map { "\(g.seats[$0].name) wins it! Everyone else, the ice cream van is by the pier." } ?? "Too close to call. Shared trophy, shared ice cream.", force: true)
         emit(.ended)
     }
@@ -204,8 +249,9 @@ extension Match {
             if g.phase == .attempt { cmd.swap = false; cmd.select = nil }
             if g.last.fire { cmd.fire = cmd.fire && !(c.last.fire == false) }      // a trigger still held from before does not count
             let before = projectiles.count
+            c.hands[c.active].charge = 1        // flywheels are already up to speed: a tap is a shot
             stepContender(c, cmd, dt); c.last = cmd
-            c.pos.x = clampf(c.pos.x, CallYard.lo.x, CallYard.hi.x); c.pos.z = clampf(c.pos.z, CallYard.lo.z, CallYard.hi.z)
+            c.pos.x = clampf(c.pos.x, g.yard.lo.x, g.yard.hi.x); c.pos.z = clampf(c.pos.z, g.yard.lo.z, g.yard.hi.z)
             g.preview = g.yard.trace(loaded(c, cmd.aimPoint), world, time: time)
             if g.phase == .plan {
                 g.problem = trouble(g.preview!, c)
@@ -225,10 +271,16 @@ extension Match {
     }
 
     private func trouble(_ t: CallYard.Trace, _ c: Contender) -> String? {
-        let g = call!
-        guard t.route.target >= 0 else { return "Point the line at a target" }
-        if flatDistance(g.yard.targets[t.route.target].at(time), c.pos) < CallYard.minDistance { return "Too close. Step back" }
-        if g.used.contains(g.key(t.route, c.blaster.spec)) { return "Already used. Find another way" }
+        t.route.target >= 0 ? objection(t.route, c.blaster.spec, c.pos) : "Point the line at a target"
+    }
+    /// Why this may not be called. Bots ask the same question.
+    func objection(_ r: ShotRoute, _ spec: Int, _ spot: V3) -> String? {
+        let g = call!, far = flatDistance(g.yard.targets[r.target].at(time), spot)
+        if far < CallYard.minDistance { return "Too close. Step back" }
+        if g.twist == .far && far < CallTwist.longShot { return "Long shot: \(Int(CallTwist.longShot - far) + 1) m further back" }
+        if g.twist == .bank && !r.steps.contains(where: { if case .bank = $0 { return true }; return false }) { return "Bank on it: bounce off something" }
+        if r.steps.count > CallRules.maxSteps { return "Too fancy. \(CallRules.maxSteps) steps at most" }
+        if g.used.contains(g.key(r, spec)) { return "Already used. Find another way" }
         return nil
     }
     private func lock(_ c: Contender, _ cmd: Command) {
@@ -245,7 +297,7 @@ extension Match {
         let g = call!
         g.made = ok; g.why = why; g.phase = .verdict; g.timer = ok ? 2.0 : 2.6; g.preview = nil
         if ok { g.seats[g.up].made += 1 }
-        if let k = g.call { g.history.append((g.up, k.route, ok, g.up != g.caller)) }
+        if let k = g.call { g.history.append((g.up, k.route, ok, g.up != g.caller, g.yard.sentence(k.route))) }
         emit(.verdict(made: ok))
     }
 
@@ -257,12 +309,16 @@ extension Match {
             let judged = g.phase == .flight && p.id == g.shot?.id
             var steps = judged ? g.flown.steps : []
             let hit = g.yard.advance(&p, world, time: time, &steps)
+            for (n, gate) in g.yard.gates.enumerated() {
+                if case .balloon = gate.shape, gate.crossed(p.prev, p.pos, time) != nil, time - (g.popped[n] ?? -9) > 1 { g.popped[n] = time; emit(.popped(n, gate.at(time))) }
+            }
             if judged {
                 g.flown.steps = steps
                 if let k = g.call { let t = g.yard.targets[k.route.target].at(time); g.nearest = min(g.nearest, segmentDistance(p.prev, p.pos, t, t).dist - g.yard.targets[k.route.target].radius) }
             }
             switch hit {
             case .bounce(let q): emit(.bounce(q, p.family))
+            case .piped(let q): emit(.piped(q, p.pos))
             case .stop(let w): emit(.impact(w.point, w.normal, p.family, w.surface))
             case .target(let t, let q): emit(.struck(t, q)); if judged { g.flown.target = t }
             default: break
@@ -289,7 +345,10 @@ extension Match {
     private func newIdeaSpot(_ c: Contender) {
         let g = call!
         g.brain = CallBrain()
-        g.brain.spot = V3(rng.f(CallYard.lo.x + 2, CallYard.hi.x - 1), 0, rng.f(116, 121)); g.brain.spot.y = groundY(g.brain.spot, maxY: 2).y
+        let y = g.yard; g.brain.spot = V3(rng.f(y.lo.x + 1, y.hi.x - 1), 0, rng.f(y.lo.z + 1, y.hi.z - 0.5));
+        // A long shot starts from the far half
+        if g.twist == .far { let b = -direction(yaw: y.yaw, pitch: 0); if abs(b.x) > 0.5 { g.brain.spot.x = rng.f(y.lo.x, y.lo.x + 2.5) } else { g.brain.spot.z = b.z > 0 ? rng.f(y.hi.z - 2.5, y.hi.z) : rng.f(y.lo.z, y.lo.z + 2.5) } }
+         g.brain.spot.y = groundY(g.brain.spot, maxY: 2).y
     }
     func imagined(_ at: V3, _ spec: Int, _ yaw: Float, _ pitch: Float, _ bend: Float) -> Projectile {
         let b = Blaster(spec), f = b.family.ammo, d = direction(yaw: yaw, pitch: pitch)
@@ -316,19 +375,19 @@ extension Match {
             }
             if g.brain.pick == nil {
                 for _ in 0..<8 {
-                    let spec = Arsenal.index(rng.pick(CallRules.blasters)), disc = Arsenal.all[spec].family == .disc
-                    let yaw = wrapAngle(.pi + rng.f(-1.35, 1.35)), pitch = rng.f(-0.32, 0.28), bend = disc && rng.chance(0.7) ? rng.f(-1, 1) : 0
+                    let spec = rng.pick(c.hands).spec, disc = Arsenal.all[spec].family == .disc
+                    let yaw = wrapAngle(g.yard.yaw + rng.f(-1.35, 1.35)), pitch = rng.f(-0.32, 0.42), bend = disc && rng.chance(0.7) ? rng.f(-1, 1) : 0
                     let t = g.yard.trace(imagined(g.brain.spot, spec, yaw, pitch, bend), world, time: time, points: false)
-                    guard t.route.target >= 0, g.yard.targets[t.route.target].drift == 0, flatDistance(g.yard.targets[t.route.target].pos, g.brain.spot) > CallYard.minDistance + 0.3 else { continue }
+                    guard g.yard.steady(t.route), flatDistance(g.yard.targets[t.route.target].pos, g.brain.spot) > CallYard.minDistance + 0.3, objection(t.route, spec, g.brain.spot) == nil else { continue }
                     let k = g.key(t.route, spec)
-                    if !g.used.contains(k), g.brain.seen.insert(k).inserted { g.brain.ideas.append(.init(route: t.route, spec: spec, yaw: yaw, pitch: pitch, bend: bend)) }
+                    if g.brain.seen.insert(k).inserted { g.brain.ideas.append(.init(route: t.route, spec: spec, yaw: yaw, pitch: pitch, bend: bend)) }
                 }
                 if g.brain.clock > 3.2 {
                     for i in g.brain.ideas.indices.prefix(16) {
                         let k = g.brain.ideas[i]
                         var ok = 0
                         for _ in 0..<16 { if g.yard.trace(imagined(g.brain.spot, k.spec, k.yaw + gauss() * g.brain.sigma, k.pitch + gauss() * g.brain.sigma, k.bend), world, time: time, points: false).route.satisfies(k.route) { ok += 1 } }
-                        g.brain.ideas[i].score = Float(k.route.steps.count) * 0.35 + (k.route.bend ? 0.3 : 0) - 2.5 * abs(Float(ok) / 16 - 0.75) - (k.route.steps.count > 2 ? 0.8 : 0) - (k.route.steps.contains(.bank(CallYard.sand)) ? 0.4 : 0)
+                        g.brain.ideas[i].score = Float(k.route.steps.count) * 0.35 + (k.route.bend ? 0.3 : 0) - 2.5 * abs(Float(ok) / 16 - 0.75) - (k.route.steps.count > 2 ? 0.8 : 0) - (g.yard.isDull(k.route) ? 0.4 : 0)
                     }
                     if let b = g.brain.ideas.prefix(16).max(by: { $0.score < $1.score }) { g.brain.pick = b; g.brain.clock = 0 }
                     else { newIdeaSpot(c) }

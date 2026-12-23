@@ -270,7 +270,7 @@ extension Match {
         let moving = simd_length(flat(c.vel))
         let loose: Float = (c.aiming ? 0.4 : 1) * (c.crouching ? 0.8 : 1) * (moving > 3 ? 1.25 : 1) * (c.onGround ? 1 : 1.9)
         // Called shots go exactly where they are pointed: a miss is yours, never the dice's
-        let called = mode == .callShot
+        let called = mode == .callShot, power = called ? 1 : power
         let curve: Float = called ? callCurve(c) : s.family == .disc ? clampf(simd_dot(c.vel, rightOf(yaw: c.yaw)) / 4.9, -1, 1) * 0.95 : 0
         for i in 0..<s.pellets {
             let k = called ? 0 : b.spread * .pi / 180

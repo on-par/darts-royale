@@ -130,6 +130,6 @@ enum SimEvent {
     case turret(V3), nearMiss(V3)
     case drill(started: Bool), tutorial(Int)
     // Call Your Shot
-    case stepUp(Int), shotCalled(String), struck(Int, V3), verdict(made: Bool)
+    case stepUp(Int), shotCalled(String), struck(Int, V3), popped(Int, V3), piped(V3, V3), verdict(made: Bool)
     case ended
 }

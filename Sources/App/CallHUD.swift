@@ -9,6 +9,7 @@ struct HUDCall: Equatable {
     var steps: [String] = [], done = 0
     var time: Float, bend: Float?, blaster: String, mine: Bool, passTo: String?, passWhy = ""
     var verdict: String?, made = false, planted: Bool, watch = false
+    var twist: String?, rule = "", icon = ""
 
     init(_ m: Match) {
         let g = m.call!, me = m.player, y = g.yard
@@ -16,6 +17,11 @@ struct HUDCall: Equatable {
         seats = g.seats.enumerated().map { Seat(name: $1.name, letters: $1.letters, up: $0 == g.up, caller: $0 == g.caller, bot: $1.bot) }
         planted = g.phase == .attempt || me.aiming
         bend = me.blaster.family == .disc && (g.phase == .plan || g.phase == .attempt) ? me.bend : nil
+        if let t = g.twist {
+            twist = t.name; rule = t.rule
+            let right = simd_dot(y.wind, rightOf(yaw: y.yaw)) > 0
+            icon = ["arrow.triangle.turn.up.right.diamond.fill", right ? "arrow.right" : "arrow.left", "2.circle.fill", "circle.hexagongrid.fill", "ruler.fill", "eye.slash.fill"][t.rawValue]
+        }
         let who = seats[g.up].name, setting = g.up == g.caller
         switch g.phase {
         case .plan: title = mine ? "Your call" : "\(who) is planning"
@@ -46,6 +52,10 @@ struct CallHUD: View {
     private var card: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack { Text(c.title).font(.toy(tall ? 19 : 16)).lineLimit(1).minimumScaleFactor(0.7); Spacer(); if c.mine && (c.phase == .plan || c.phase == .attempt) { Text("\(max(0, Int(c.time.rounded(.up))))").font(.toy(16)).monospacedDigit().foregroundStyle(c.time < 10 ? Ink.orange : Ink.navy.opacity(0.6)) } }
+            if let t = c.twist {
+                HStack(spacing: 6) { Image(systemName: c.icon).font(.system(size: 13, weight: .black)); VStack(alignment: .leading, spacing: 0) { Text(t).font(.toy(13)); Text(c.rule).font(.label(10)).lineLimit(1).minimumScaleFactor(0.7) }; Spacer(minLength: 0) }
+                    .foregroundStyle(.white).padding(.horizontal, 8).padding(.vertical, 4).background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: 0xB8336A)))
+            }
             if c.steps.isEmpty { Text(c.line).font(.label(13)).lineLimit(2).fixedSize(horizontal: false, vertical: true) }
             else {
                 ForEach(c.steps.indices, id: \.self) { i in
@@ -108,6 +118,8 @@ struct CallSetupView: View {
     @State private var people = 1
     @State private var bots = 1
     @State private var quick = false
+    @State private var place = CallPlace.tour
+    @State private var twists = true
     private var line: AimLine { profile.data.settings.aimLine ?? .short }
     var body: some View {
         NavScreen(initial: "play", back: { app.screen = .home }) {
@@ -119,22 +131,28 @@ struct CallSetupView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("How it goes").font(.toy(17)).foregroundStyle(Ink.sun)
                     ForEach(["Set up any shot and call it.", "Make it first try, from the same spot.", "Everyone else must copy it or take a letter.", "Miss your own call and the turn moves on."], id: \.self) { Text($0).font(.label(13)).fixedSize(horizontal: false, vertical: true) }
-                    ToyButton(id: "play", title: "Let's play", symbol: "scope", size: 17, wide: true) { app.play(.callShot, call: CallRules(humans: people, bots: bots, word: quick ? "POP" : "FOAM", line: line)) }.padding(.top, 4)
+                    ToyButton(id: "play", title: "Let's play", symbol: "scope", size: 17, wide: true) { app.play(.callShot, call: CallRules(humans: people, bots: bots, word: quick ? "POP" : "FOAM", line: line, place: place, twists: twists)) }.padding(.top, 4)
                 }.foregroundStyle(.white).padding(16).frame(width: 236).dieCut(Ink.navy, radius: 20, edge: 4)
             }.padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
     private var rows: some View {
         VStack(alignment: .leading, spacing: 6) {
-            row("People", "Pass one device around", "p", ["1", "2", "3", "4"], people - 1) { people = $0 + 1; if people == 1 { bots = max(1, bots) } }
-            row("Bots", profile.data.settings.difficulty.name + " (change in Settings)", "b", people == 1 ? ["1", "2"] : ["0", "1", "2"], people == 1 ? bots - 1 : bots) { bots = people == 1 ? $0 + 1 : $0 }
-            row("Spell", "Letters until you're out", "w", ["FOAM", "POP"], quick ? 1 : 0) { quick = $0 == 1 }
+            row("Where", place == .tour ? "Everybody calls once, then the games move on" : "Every call in one place", "y", CallPlace.allCases.map(\.name), place.rawValue) { place = CallPlace(rawValue: $0)! }
+            HStack(spacing: 14) {
+                row("People", "Pass one device", "p", ["1", "2", "3", "4"], people - 1) { people = $0 + 1; if people == 1 { bots = max(1, bots) } }
+                row("Bots", profile.data.settings.difficulty.name, "b", people == 1 ? ["1", "2"] : ["0", "1", "2"], people == 1 ? bots - 1 : bots) { bots = people == 1 ? $0 + 1 : $0 }
+            }
+            HStack(spacing: 14) {
+                row("Spell", "Letters until you're out", "w", ["FOAM", "POP"], quick ? 1 : 0) { quick = $0 == 1 }
+                row("Twists", "Surprise rules", "t", ["On", "Off"], twists ? 0 : 1) { twists = $0 == 0 }
+            }
             row("Aim line", "While planning you always see it all", "l", AimLine.allCases.map(\.name), line.rawValue) { profile.data.settings.aimLine = AimLine(rawValue: $0) }
         }.padding(.horizontal, 14).padding(.vertical, 9)
     }
     private func row(_ t: String, _ sub: String, _ key: String, _ names: [String], _ sel: Int, _ set: @escaping (Int) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) { Text(t).font(.toy(15)); Text(sub).font(.label(11)).opacity(0.65) }
+            HStack(alignment: .firstTextBaseline, spacing: 8) { Text(t).font(.toy(15)).lineLimit(1).fixedSize(); Text(sub).font(.label(11)).lineLimit(1).minimumScaleFactor(0.7).opacity(0.65) }
             HStack(spacing: 8) {
                 ForEach(names.indices, id: \.self) { i in
                     let go = { set(i); AudioEngine.shared.play(.ui, 0.5) }

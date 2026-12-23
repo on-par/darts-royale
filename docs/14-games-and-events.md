@@ -77,21 +77,49 @@ HORSE from basketball, played with foam in a yard full of things to bank off.
 ### Setup
 
 - One to four people share one device. Add up to two bots. A person playing alone always has at least one bot.
-- Everyone has the same three blasters: **Gumball** (balls, which bank), **Skimmer** (discs, which bend) and **Pocket Popper** (darts, which fly nearly straight).
+- Everyone has the same four blasters: **Gumball** (balls, which bank), **Skimmer** (discs, which bend), **Pocket Popper** (darts, which fly nearly straight) and **Double Dip** (jumbo darts, which lob).
+- Choose **where**: a tour of all four yards, or stay in one.
+- Choose whether to play with **twists**.
 - Choose the word: **FOAM** (four letters) or **POP** (three).
 - Player one calls first.
 
-### The yard
+### The yards
 
-The beach beside the pier.
+On a **tour**, everybody calls once in each yard, then the games move on. The order is different every game.
 
-- **Targets:** the bell, the stack of cans, the rubber duck (it paddles slowly from side to side), the boat horn, and the pinwheel hidden behind the windbreak.
-- **Things to bank off:** the boat, the jetty, the scoreboard, the shack, the pier, the windbreak, the sea and the sand.
-- **Things to pass:** under the jetty, and through the life ring.
+| Yard | Targets | Things to pass | Good things to bank off |
+|---|---|---|---|
+| **The beach** beside the pier | Bell, cans, boat horn, pinwheel behind the windbreak, *rubber duck* | Under the jetty, the life ring, a balloon | Boat, jetty, scoreboard, shack, sea, trampoline |
+| **Crazy golf** | Weathercock, gong, frog, golf ball on a tee, *gopher* | The big pipe, the loop, a balloon | Bouncy castle, windmill, scorecard, pro shop, giant golf balls |
+| **The docks** | Ship's wheel, lamp, wooden gull, paint tins, *fish on a hook*, *crab* | *A swinging tyre*, a balloon | Containers, crates, crane, rubber fenders |
+| **Old Town square** | Clock, ice cream, top hat, *piñata*, *little train* | The giant doughnut, a balloon | Fountain, ice cream van, puppet theatre, photo booth, stage, trampoline |
+
+Things in *italics* move. The aim line shows where they **will be** when the foam arrives.
+
+Some things behave specially:
+
+- **Trampolines, the bouncy castle and the rubber fenders** bounce everything, darts included, with no speed lost.
+- **The big pipe** takes foam in at the bottom and fires it out of the top.
+- **Balloons** pop and let the foam carry on. A new one is blown up straight away, so everyone gets the same shot.
+
+### Twists
+
+After the first call, about half of the turns come with one extra rule from Lou. It applies to the caller and to everyone copying. The card shows it.
+
+| Twist | Rule |
+|---|---|
+| **Bank on it** | The call must bounce off something |
+| **Sea breeze** | A crosswind pushes all foam. The aim line includes it |
+| **Double trouble** | Failing to match costs two letters |
+| **Superball** | Everyone uses the Superball '06, which bounces five times |
+| **Long shot** | The target must be 16 metres away or more |
+| **Eyes only** | No aim line when it counts |
+
+The same twist never comes twice in a row. If you hold the call, your next one draws again.
 
 ### 1. Calling a shot
 
-1. The caller has 75 seconds. They walk anywhere on the upper beach, pick a blaster and aim.
+1. The caller has 75 seconds. They walk anywhere in the yard's standing area, pick a blaster and aim.
 2. A dotted line shows the whole path. The card reads that path aloud in words: *"Off the shack, off the jetty, ring the bell."*
 3. When they like it they press **Call it**. The spot, the blaster and the route are now fixed.
 4. Practice shots are free until then.
@@ -99,7 +127,8 @@ The beach beside the pier.
 A call must:
 
 - end at a target,
-- be at least 8 metres from it, and
+- be at least 8 metres from it,
+- have at most four steps before the target, and
 - be **new**. The same route with the same kind of foam can be called once per game.
 
 Nobody types or picks a route from a list. The game reads the call from where you are pointing.
@@ -129,7 +158,7 @@ Extra touches are allowed. If you call "off the boat, ring the bell" and also sk
 
 ### Letters and ending
 
-- **Second try:** a miss that would give you your last letter earns one more try.
+- **Second try:** a miss that would put you out earns one more try.
 - **Spell the word** and you are out. The last player left wins.
 - **Holding the call:** if you make your call and at least one player misses, you call again, up to three times in a row. If everyone matches, the call moves on.
 - **Closing time:** after 30 calls, the fewest letters wins. A tie is shared.
@@ -145,7 +174,7 @@ Bots play by the same physics and get no help.
 - To **call**, a bot picks a spot and tries out imaginary shots with the real flight code. It then picks an interesting route it would make about three times in four.
 - To **shoot**, it finds the line again and adds human-sized wobble. Harder bots wobble less.
 - Nothing is decided in advance. If a bot misses, the foam missed.
-- Bots do not call shots at the moving duck, but they can match one.
+- Bots do not call shots that need something moving, but they can match one.
 
 ### Controls
 
@@ -164,7 +193,7 @@ The aim line can be set to **to first touch** (normal), **whole path** (easier) 
 
 ### Not in the first version
 
-Slow-motion replays of made shots, more yards, moving scenery to bank off, online play, choosing guest names and looks.
+Slow-motion replays of made shots, moving scenery to bank off, online play, choosing guest names and looks.
 
 ## Rule decisions made while building
 
@@ -181,3 +210,8 @@ These were judgement calls, and are easy to change.
 | A route can be used once | Stops one safe shot being called forever |
 | Three calls in a row at most | With four people, nobody waits too long |
 | Second try on the last letter | A common house rule that makes the ending tense |
+| A tour moves on after everybody has called once | Everyone gets every yard, and nobody calls in a place the others did not |
+| The first call never has a twist | People learn the plain game first |
+| Twists apply to the whole turn, caller included | Copying must be exactly as hard as calling |
+| Balloons never stop foam | They are a step on the way, not a wall |
+| Four steps at most | With a Superball, longer calls are luck, and nobody can copy them |

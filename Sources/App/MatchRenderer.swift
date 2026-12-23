@@ -15,6 +15,7 @@ final class MatchRenderer {
     private let ribbon = SCNNode()
     private var yard: YardRenderer?
     func struck(_ i: Int) { yard?.struck(i) }
+    func popped(_ i: Int) { yard?.popped(i) }
     private var fx: [(node: SCNNode, life: Float, total: Float, vel: V3, grow: Float, spin: Float)] = []
     private var ribbonTrace: [Int: [V3]] = [:]
     var hidePlayer = false

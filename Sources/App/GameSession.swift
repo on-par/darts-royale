@@ -441,7 +441,21 @@ final class GameSession: NSObject, PipelineSource {
             case .struck(let i, let p):
                 let kind = match.call.yard.targets[i].kind
                 renderer.struck(i); renderer.pop(p, normal: V3(0, 0, -1), big: true); audio.play(.thwap, at: p, 0.8); Haptics.shared.play(.hit)
-                switch kind { case .bell: audio.play(.bell, at: p, 1.6); case .cans: audio.play(.impactMetal, at: p, 1.6); audio.play(.impactMetal, at: p + V3(0.4, 0, 0), 1); case .duck: audio.play(.impactPlastic, at: p, 1.4); case .horn: audio.play(.horn, at: p, 1.5); case .pinwheel: audio.play(.whistle, at: p, 1) }
+                switch kind {
+                case .bell: audio.play(.bell, at: p, 1.6)
+                case .gong: audio.play(.bell, at: p, 1.2); audio.play(.impactMetal, at: p, 1.4)
+                case .cans: audio.play(.impactMetal, at: p, 1.6); audio.play(.impactMetal, at: p + V3(0.4, 0, 0), 1)
+                case .duck, .frog, .crab, .golfBall: audio.play(.impactPlastic, at: p, 1.4)
+                case .gopher, .fish, .hat, .iceCream: audio.play(.impactSoft, at: p, 1.6)
+                case .horn: audio.play(.horn, at: p, 1.5)
+                case .pinwheel: audio.play(.whistle, at: p, 1)
+                case .weathercock, .lamp, .clock: audio.play(.impactMetal, at: p, 1.3)
+                case .wheel, .gull: audio.play(.impactWood, at: p, 1.6)
+                case .pinata: audio.play(.pop, at: p, 1.4); renderer.confetti(p, 26, speed: 4)
+                case .train: audio.play(.impactPlastic, at: p, 1.2); audio.play(.whistle, at: p, 1.2)
+                }
+            case .popped(let i, let p): renderer.popped(i); renderer.confetti(p, 10, speed: 3); audio.play(.pop, at: p, 1.5); Haptics.shared.play(.tick)
+            case .piped(let a, let b): renderer.pop(a, normal: V3(0, 0, 1), big: false); audio.play(.impactPlastic, at: a, 0.9); audio.play(.puff, at: b, 1.2)
             case .verdict(let made):
                 if made { Haptics.shared.play(.tag); audio.play(.win, 0.35); if let k = match.call.call { renderer.confetti(match.call.yard.targets[k.route.target].at(match.time), 40, speed: 5) } } else { audio.play(.puff, 0.5) }
             case .ended:

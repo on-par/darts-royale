@@ -183,7 +183,7 @@ final class Mesh {
         case .box: at(m) { box(.zero, p.size, p.color, bevel: p.bevel) }
         case .cylinder: cylinder(p.pos, r: h.x, h: p.size.y, p.color, seg: h.x > 1.2 ? 28 : 12, bevel: min(0.04, h.x * 0.2))
         case .cone: at(m) { if p.finish == .foliage { needles(p) }; lathe(.zero, [V2(0, -h.y), V2(h.x, -h.y), V2(h.x * 0.12, h.y), V2(0, h.y)], p.finish == .foliage ? p.color.scaled(0.6) : p.color, seg: 12) }
-        case .sphere: sphere(p.pos, p.size, p.color)
+        case .sphere: let big = simd_reduce_max(p.size) > 1.5; sphere(p.pos, p.size, p.color, seg: big ? 32 : 14, rings: big ? 20 : 9)
         case .blob: at(m) { let leafy = p.finish == .foliage && p.size.y > 0.2; blob(.zero, leafy ? p.size * 0.86 : p.size, leafy ? p.color.scaled(0.62) : p.color, seed: p.pos.x * 1.3 + p.pos.z * 0.7); if p.finish == .foliage { leaves(p) } }
         case .grass:
             at(m) {

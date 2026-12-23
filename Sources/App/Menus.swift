@@ -266,7 +266,7 @@ struct ResultInfo { var title: String, subtitle: String, won: Bool, stats: [(Str
             won = m.winner == 0; title = m.winner.map { g.seats[$0].name + " wins!" } ?? "Shared trophy"; subtitle = g.seats.map { $0.name + "  " + ($0.letters == 0 ? "clean" : String(g.rules.word.prefix($0.letters))) }.joined(separator: "   ·   ")
             let good = g.history.filter(\.made), hard = good.max { $0.route.steps.count < $1.route.steps.count }
             stats = g.seats.map { ($0.name, "\($0.made)/\($0.tries)") } + [("Shots called", "\(g.history.filter { !$0.matching }.count)")]
-            best = hard.map { "Shot of the day: " + g.yard.sentence($0.route) }; bots = g.seats.contains(where: \.bot)
+            best = hard.map { "Shot of the day: " + $0.text }; bots = g.seats.contains(where: \.bot)
             reward = Profile.shared.award(m); return
         }
         if m.mode == .brawl { won = m.winner == 0; title = m.winner == nil ? "Dead heat" : won ? "Brawl won!" : "Good game"; subtitle = "\(m.scores[0]) – \(m.scores[1])" }
