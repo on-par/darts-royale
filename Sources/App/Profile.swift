@@ -12,6 +12,8 @@ struct Settings: Codable, Equatable {
     var difficulty = Difficulty.rookie
     var fps60 = true
     var aimLine: AimLine? = nil          // optional so older saves still load
+    var motionBlur: Bool? = nil
+    var blur: Bool { get { motionBlur ?? true } set { motionBlur = newValue } }
 }
 
 struct ProfileData: Codable {

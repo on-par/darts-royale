@@ -43,7 +43,7 @@ final class HUDModel: ObservableObject {
 }
 
 /// Owns one match: input in, simulation, scene, sound and HUD out. Runs on SceneKit's render thread.
-final class GameSession: NSObject, SCNSceneRendererDelegate {
+final class GameSession: NSObject, PipelineSource {
     let match: Match
     let scene = SCNScene()
     let hud = HUDModel()
@@ -86,8 +86,6 @@ final class GameSession: NSObject, SCNSceneRendererDelegate {
         scene.rootNode.addChildNode(renderer.root)
         let c = SCNCamera()
         c.zNear = 0.04; c.zFar = 900; c.projectionDirection = .vertical; c.fieldOfView = 56
-        c.wantsHDR = true; c.wantsExposureAdaptation = false; c.exposureOffset = 0.0
-        c.saturation = 1.04; c.contrast = 0.06
         cameraNode.camera = c
         scene.rootNode.addChildNode(cameraNode)
         viewmodel.addChildNode(arms.node); viewmodel.addChildNode(vmBlaster)
@@ -102,11 +100,6 @@ final class GameSession: NSObject, SCNSceneRendererDelegate {
     }
     private func applySettings() {
         world.apply(settings.quality)
-        cameraNode.camera?.bloomIntensity = settings.quality == .low ? 0 : 0.35
-        cameraNode.camera?.bloomThreshold = 1.0; cameraNode.camera?.bloomBlurRadius = 8
-        cameraNode.camera?.screenSpaceAmbientOcclusionIntensity = settings.quality == .high ? 0.9 : 0
-        cameraNode.camera?.screenSpaceAmbientOcclusionRadius = 0.7
-        cameraNode.camera?.motionBlurIntensity = 0
         gyro.set(settings.gyro); Haptics.shared.enabled = settings.haptics
         audio.volume = settings.volume
     }
@@ -117,7 +110,17 @@ final class GameSession: NSObject, SCNSceneRendererDelegate {
 
     // MARK: Frame
 
-    func renderer(_ r: SCNSceneRenderer, updateAtTime t: TimeInterval) {
+    var viewSize = CGSize.zero
+    var hasSea: Bool { world.hasSea }
+    /// Blur eases off while aiming, so a target is never smeared as you line it up.
+    var shutter: Float { settings.reduceMotion || settings.motionBlur == false ? 0 : 1 - 0.75 * aimT }
+    var movers: [Mover] { (viewmodel.isHidden ? [] : [Mover(viewmodel, V3(0, 0, -0.45), V3(0.7, 0.6, 0.6))]) + renderer.movers + world.movers }
+    /// Scene point to screen point, without the sub-pixel shake the temporal pass adds.
+    private func onScreen(_ p: V3) -> CGPoint {
+        let v = simd_act(cameraNode.simdOrientation.inverse, p - cameraNode.simdPosition), k = 1 / tan(Float(cameraNode.camera!.fieldOfView) * .pi / 360), w = Float(viewSize.width), h = Float(viewSize.height), z = max(0.01, -v.z)
+        return CGPoint(x: CGFloat(w / 2 + v.x * k / z * h / 2), y: CGFloat(h / 2 - v.y * k / z * h / 2))
+    }
+    func frame(_ r: SCNSceneRenderer, at t: TimeInterval) {
         if last == 0 { last = t }
         let dt = Float(min(0.1, t - last)); last = t
         SCNTransaction.begin(); SCNTransaction.animationDuration = 0
@@ -151,7 +154,7 @@ final class GameSession: NSObject, SCNSceneRendererDelegate {
         renderer.update(dt: dt, alpha: alpha, camera: camPos)
         world.update(match.time)
         updateSound()
-        if t - hudAt > 1.0 / 30 { hudAt = t; publish(r) }
+        if t - hudAt > 1.0 / 30 { hudAt = t; publish() }
         if finishTimer > 0 { finishTimer -= dt; if finishTimer <= 0 { DispatchQueue.main.async { self.hud.finished = true; self.onFinished?() } } }
     }
 
@@ -284,7 +287,6 @@ final class GameSession: NSObject, SCNSceneRendererDelegate {
                 camPos = lerp3(camPos, off, k)
                 if watch.life == .gliding && !settings.reduceMotion { cam.fieldOfView += CGFloat(26 * dt * ride) }
             }
-            scene.fogStartDistance = CGFloat(lerpf(90, 240, smooth(10, 70, p.y))); scene.fogEndDistance = CGFloat(lerpf(420, 900, smooth(10, 70, p.y)))
         } else if fp {
             armLen = 0.4
             let sp = simd_length(flat(watch.vel))
@@ -464,7 +466,7 @@ final class GameSession: NSObject, SCNSceneRendererDelegate {
 
     // MARK: HUD
 
-    private func publish(_ r: SCNSceneRenderer) {
+    private func publish() {
         let m = match, me = m.player, b = me.blaster, now = clock
         h.now = now; h.life = me.life; h.drop = HUDDrop(m); h.vest = me.vest; h.padding = me.padding
         h.blasters = me.hands.map { HUDBlaster(name: $0.info.name, tier: $0.tier, mag: $0.mag, size: $0.magSize, reserve: me.ammo(for: $0.family), family: $0.family.rawValue, mods: $0.mods.rawValue, mech: $0.info.mech.name) }
@@ -500,7 +502,7 @@ final class GameSession: NSObject, SCNSceneRendererDelegate {
         var marks: [HUDMarker] = []
         func mark(_ key: Int, _ p: V3, _ text: String, _ sym: String, _ c: Int) {
             guard simd_dot(p - camPos, direction(yaw: yaw, pitch: pitch)) > 0.5 else { return }
-            let q = r.projectPoint(SCNVector3(p)); marks.append(HUDMarker(id: key, point: CGPoint(x: CGFloat(q.x), y: CGFloat(q.y)), text: text, symbol: sym, color: c))
+            marks.append(HUDMarker(id: key, point: onScreen(p), text: text, symbol: sym, color: c))
         }
         for c in m.contenders where c.id != match.me && c.team == me.team && c.life != .out && c.life != .aboard && m.mode != .range && m.mode != .callShot { let d = Int(simd_length(c.pos - me.pos)); mark(c.id, c.pos + V3(0, c.life == .downed ? 1.3 : 2.3, 0), c.life == .downed ? "High-five! \(d) m" : (d > 12 ? "\(d) m" : c.name), c.life == .downed ? "hand.raised.fill" : "arrowtriangle.down.fill", c.life == .downed ? 0xFFD166 : 0x35D0FF) }
         if me.life == .aboard { mark(-1, m.onBarge(BargeModel.spot(0) + V3(0, 2.2, 0)), "You", "arrowtriangle.down.fill", 0x35D0FF) }

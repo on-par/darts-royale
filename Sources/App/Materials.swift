@@ -95,41 +95,50 @@ enum Materials {
             shade = 0.97 + 0.05 * dr_noise(uv * 4.0);
         }
         _surface.diffuse.rgb = c * shade;
-        if (pat >= 1 && pat <= 7) { // raise the pattern: brick, boards and shingles catch the sun
-            float3 dx = dfdx(_surface.position), dy = dfdy(_surface.position), N = _surface.normal, r1 = cross(dy, N), r2 = cross(N, dx);
-            float lum = dot(c * shade, float3(0.33)) / max(dot(_surface.diffuse.rgb, float3(0.33)), 0.001) * shade, det = dot(dx, r1);
-            float near = 1.0 - smoothstep(0.006, 0.03, length(dx) + length(dy));
-            float3 grad = sign(det) * (dfdx(lum) * r1 + dfdy(lum) * r2);
-            _surface.normal = normalize(abs(det) * N - grad * 0.012 * near);
+        // Shared detail maps: height-derived normals, roughness and fine colour, laid out on the same grid as the pattern above
+        int lay = pat >= 1 && pat <= 8 ? pat : pat == 10 ? 10 : pat == 11 ? 5 : int(grain + 0.5);
+        if (in.pat.x < 50.0) {
+            float3 T = an.y > 0.7 ? float3(1, 0, 0) : (an.x > an.z ? float3(0, 0, 1) : float3(1, 0, 0)), B = an.y > 0.7 ? float3(0, 0, 1) : float3(0, 1, 0); float2 q = uv;
+            if (pat == 3 && an.y > 0.7) { q = uv.yx; float3 t = T; T = B; B = t; }
+            if (pat == 4) { bool side = an.x > an.z; q = float2(side ? in.wpos.z : in.wpos.x, in.wpos.y); T = side ? float3(0, 0, 1) : float3(1, 0, 0); B = float3(0, 1, 0); }
+            if (pat == 7 && an.y > 0.7) { q = in.wpos.xz; }
+            const float2 rep[16] = { float2(1.5), float2(1.6, 1.4545), float2(2, 1.4545), float2(2, 1.6), float2(2, 1.6), float2(2.5), float2(3), float2(1.6), float2(0.35), float2(2.6), float2(1.1), float2(2.2), float2(2.4), float2(2.5), float2(0.14), float2(0.4) };
+            constexpr sampler ds(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(4));
+            float4 dt = detail.sample(ds, q / rep[lay], lay); float2 nn = (dt.xy * 2.0 - 1.0) * relief; nn = select(nn, float2(0.0), abs(nn) < 0.006);
+            float3 on = normalize(in.wnrm); float3 bend = T * nn.x + B * nn.y; bend -= on * dot(on, bend);
+            _surface.normal = normalize(_surface.normal + (scn_node.modelViewTransform * float4(bend, 0.0)).xyz / max(length((scn_node.modelViewTransform * float4(on, 0.0)).xyz), 0.0001));
+            _surface.diffuse.rgb *= mix(1.0, dt.a * 2.0, lay < 14 ? 0.85 : 1.0);
+            _surface.roughness = lay == int(grain + 0.5) ? saturate(_surface.roughness * dt.b * 1.18) : (_surface.roughness < 0.5 ? dt.b * 0.62 : dt.b);
         }
     }
     """
 
-    private static func base(_ metal: CGFloat, _ rough: CGFloat, geometry: String = geometryMod) -> SCNMaterial {
+    private static func base(_ metal: CGFloat, _ rough: CGFloat, geometry: String = geometryMod, grain: Float = 14) -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
         m.diffuse.contents = UIColor.white
         m.metalness.contents = metal
         m.roughness.contents = rough
-        m.shaderModifiers = [.geometry: geometry, .surface: surfaceMod]
+        m.shaderModifiers = [.geometry: geometry, .surface: Forge.arguments + surfaceMod]
+        Forge.dress(m, layer: grain)
         return m
     }
-    static let matte = base(0, 0.86)
+    static let matte = base(0, 0.86, grain: 0)
     static let gloss: SCNMaterial = { let m = base(0, 0.32); m.clearCoat.contents = 0.5; m.clearCoatRoughness.contents = 0.12; return m }()
-    static let metal = base(0.85, 0.38)
-    static let foliage: SCNMaterial = { let m = base(0, 0.95, geometry: foliageMod); m.isDoubleSided = false; return m }()
+    static let metal = base(1.0, 0.34, grain: 15)
+    static let foliage: SCNMaterial = { let m = base(0, 0.95, geometry: foliageMod, grain: 10); m.isDoubleSided = false; return m }()
     static let glow: SCNMaterial = {
         let m = SCNMaterial(); m.lightingModel = .constant; m.diffuse.contents = UIColor.white; m.multiply.intensity = 1
-        m.shaderModifiers = [.fragment: "_output.color.rgb *= 1.5;"]
+        m.shaderModifiers = [.fragment: "_output.color.rgb *= 3.2;"]
         return m
     }()
     static let glass: SCNMaterial = {
         let m = base(0, 0.06); m.transparency = 0.62; m.transparencyMode = .dualLayer
-        m.shaderModifiers?[.surface] = surfaceMod.replacingOccurrences(of: "_surface.diffuse.rgb = c * shade;\n        if (pat", with: """
+        m.shaderModifiers?[.surface] = Forge.arguments + surfaceMod.replacingOccurrences(of: "_surface.diffuse.rgb = c * shade;\n        // Shared", with: """
         _surface.diffuse.rgb = c * shade;
         float2 q = in.wpos.xz * 1.7; float t = scn_frame.time;
         _surface.normal = normalize(_surface.normal + 0.05 * float3(sin(q.x * 2.0 + t * 1.7) + sin(q.y * 3.1 - t * 1.3), cos(q.y * 2.4 + t * 1.5), 0.0));
-        if (pat
+        // Shared
         """)
         return m
     }()
@@ -138,7 +147,7 @@ enum Materials {
     }
     /// Blaster plastics
     static let plasticMatte = base(0, 0.6)
-    static let plasticMetal: SCNMaterial = { let m = base(0.6, 0.3); m.clearCoat.contents = 0.6; return m }()
+    static let plasticMetal: SCNMaterial = { let m = base(0.8, 0.28, grain: 15); m.clearCoat.contents = 0.6; return m }()
     static let plasticClear: SCNMaterial = { let m = base(0, 0.12); m.transparency = 0.72; m.clearCoat.contents = 1.0; return m }()
 
     static func flatGlow(_ c: UIColor, alpha: CGFloat = 1, add: Bool = false, doubleSided: Bool = false) -> SCNMaterial {

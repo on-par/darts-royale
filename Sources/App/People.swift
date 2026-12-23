@@ -34,8 +34,15 @@ final class People {
         m.diffuse.contents = map.flatMap(tex) ?? UIColor.white
         for p in [m.diffuse, m.normal] { p.mipFilter = .linear; p.maxAnisotropy = 4; p.wrapS = .repeat; p.wrapT = .repeat }
         if let normal { m.normal.contents = tex(normal); m.normal.intensity = bump }
+        m.shaderModifiers = [.surface: Self.wear]; Forge.dress(m, layer: map == nil && normal == nil ? 14 : 8, strength: normal == nil ? 0 : 0.35)
         return m
     }
+    /// Roughness that varies across the surface, and thread-scale relief on cloth, from the same maps as the world.
+    private static let wear = Forge.arguments + """
+    #pragma body
+    { constexpr sampler ds(filter::linear, mip_filter::linear, address::repeat); float4 dt = detail.sample(ds, _surface.diffuseTexcoord * 9.0, int(grain + 0.5));
+      float2 nn = (dt.xy * 2.0 - 1.0) * relief; _surface.normal = normalize(_surface.normal + _surface.tangent * nn.x + _surface.bitangent * nn.y); _surface.roughness = saturate(_surface.roughness * (0.72 + 0.34 * dt.b)); }
+    """
     /// Light bleeds through skin: a soft red lift where a hard-surface shader would go black, and a faint sheen at grazing angles.
     private func skin(_ map: String) -> SCNMaterial {
         let m = make(0.50, map, "skin_n.jpg", 0.7)

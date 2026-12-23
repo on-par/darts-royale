@@ -37,6 +37,7 @@ final class YardRenderer {
         let t = SCNText(string: s, extrusionDepth: 0.06), base = UIFont.systemFont(ofSize: size, weight: .black)
         t.font = base.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: size) } ?? base; t.flatness = 0.05
         let m = SCNMaterial(); m.lightingModel = .physicallyBased; m.diffuse.contents = RGB(0xFFF6E3).ui; m.roughness.contents = 0.5; t.materials = [m]
+        m.shaderModifiers = [.surface: Forge.arguments + "#pragma body\nconstexpr sampler ds(filter::linear, mip_filter::linear, address::repeat); _surface.roughness *= 0.7 + 0.5 * detail.sample(ds, _surface.position.xy * 0.7, 0).b;"]; Forge.dress(m, layer: 0)
         let n = SCNNode(geometry: t), b = t.boundingBox
         n.simdPivot.columns.3 = SIMD4((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, 0, 1)
         n.simdPosition = p; n.simdOrientation = simd_quatf(angle: .pi, axis: V3(0, 1, 0)); root.addChildNode(n)
@@ -71,6 +72,7 @@ final class YardRenderer {
         return (n, k)
     }
     func struck(_ i: Int) { targets[i].since = 0 }
+    var movers: [Mover] { targets.enumerated().map { i, t in let r = game.yard.targets[i].radius + 0.15; return Mover(t.moving, .zero, V3(repeating: r)) } }
 
     func update(_ m: Match, dt: Float, camera: V3) {
         for i in targets.indices {

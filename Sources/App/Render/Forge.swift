@@ -1,0 +1,59 @@
+import Metal
+import SceneKit
+import simd
+
+/// One GPU device, its compute programs, and the light and surface textures made once at launch.
+final class Forge {
+    static let shared = Forge()
+    let device: MTLDevice, queue: MTLCommandQueue, library: MTLLibrary
+    let sky: MTLTexture, cube: MTLTexture, detail: MTLTexture
+    static let sun = -simd_act(sunTurn, V3(0, 0, -1))
+    static let sunTurn = simd_quatf(angle: 0.75, axis: V3(0, 1, 0)) * simd_quatf(angle: -0.83, axis: V3(1, 0, 0))
+    private var programs: [String: MTLComputePipelineState] = [:]
+    private let lock = NSLock()
+
+    func program(_ name: String) -> MTLComputePipelineState {
+        lock.lock(); defer { lock.unlock() }
+        if let p = programs[name] { return p }
+        let p = try! device.makeComputePipelineState(function: library.makeFunction(name: name)!); programs[name] = p; return p
+    }
+
+    private init() {
+        device = MTLCreateSystemDefaultDevice()!; queue = device.makeCommandQueue()!; library = device.makeDefaultLibrary()!
+        let device = device
+        func texture(_ type: MTLTextureType, _ f: MTLPixelFormat, _ w: Int, _ h: Int, depth: Int = 1, layers: Int = 1, mips: Bool = true) -> MTLTexture {
+            let d = MTLTextureDescriptor(); d.textureType = type; d.pixelFormat = f; d.width = w; d.height = h; d.depth = depth; d.arrayLength = layers
+            d.mipmapLevelCount = mips ? Int(log2(Double(max(w, h)))) + 1 : 1; d.usage = [.shaderRead, .shaderWrite, .pixelFormatView]; d.storageMode = .private
+            return device.makeTexture(descriptor: d)!
+        }
+        let small = Profile.shared.data.settings.quality == .low, side = small ? 512 : 1024
+        detail = texture(.type2DArray, .rgba8Unorm, side, side, layers: 16)
+        sky = texture(.type2D, .rgba16Float, small ? 1024 : 2048, small ? 512 : 1024)
+        cube = texture(.typeCube, .rgba16Float, 256, 256)
+        let noise = texture(.type3D, .r8Unorm, 64, 64, depth: 64, mips: false)
+
+        func run(_ body: (MTLCommandBuffer) -> Void) { let b = queue.makeCommandBuffer()!; body(b); b.commit() }
+        func compute(_ b: MTLCommandBuffer, _ name: String, _ tex: [MTLTexture], _ size: MTLSize, _ set: (MTLComputeCommandEncoder) -> Void = { _ in }) {
+            let e = b.makeComputeCommandEncoder()!, p = program(name); e.setComputePipelineState(p)
+            for (i, t) in tex.enumerated() { e.setTexture(t, index: i) }; set(e)
+            let w = p.threadExecutionWidth; e.dispatchThreads(size, threadsPerThreadgroup: MTLSize(width: w, height: size.height == 1 ? 1 : max(1, p.maxTotalThreadsPerThreadgroup / w), depth: 1)); e.endEncoding()
+        }
+        func mips(_ b: MTLCommandBuffer, _ t: MTLTexture) { let e = b.makeBlitCommandEncoder()!; e.generateMipmaps(for: t); e.endEncoding() }
+        run { compute($0, "forgeMaterials", [detail], MTLSize(width: side, height: side, depth: 16)); mips($0, detail) }
+        run { compute($0, "forgeNoise", [noise], MTLSize(width: 64, height: 64, depth: 64)) }
+        // Bands, so no single piece of work holds the GPU for long
+        let bands = 8, rows = sky.height / bands
+        for i in 0..<bands { run { b in
+            var u = (SIMD4<Float>(Self.sun, 0), SIMD4<Float>(Float(i * rows), Float(rows), Float(sky.height), 0))
+            compute(b, "forgeSky", [sky, noise], MTLSize(width: sky.width, height: rows, depth: 1)) { $0.setBytes(&u, length: 32, index: 0) }
+        } }
+        let faces = cube.makeTextureView(pixelFormat: .rgba16Float, textureType: .type2DArray, levels: 0..<1, slices: 0..<6)!
+        let last = queue.makeCommandBuffer()!; mips(last, sky); compute(last, "forgeCube", [faces, sky], MTLSize(width: 256, height: 256, depth: 6)); mips(last, cube); last.commit(); last.waitUntilCompleted()
+    }
+
+    /// Gives a material the shared detail maps. `layer` is the surface used where the mesh does not name a pattern.
+    static func dress(_ m: SCNMaterial, layer: Float, strength: Float = 1) {
+        m.setValue(SCNMaterialProperty(contents: shared.detail), forKey: "detail"); m.setValue(NSNumber(value: layer), forKey: "grain"); m.setValue(NSNumber(value: strength), forKey: "relief")
+    }
+    static let arguments = "#pragma arguments\ntexture2d_array<float> detail;\nfloat grain;\nfloat relief;\n"
+}

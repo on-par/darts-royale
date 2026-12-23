@@ -65,6 +65,13 @@ final class MatchRenderer {
         for i in 0..<5 { let k = Float(i); spawn(Self.puffGeo, c.pos + out * (k * 0.35 - 0.3), life: 0.34 + k * 0.05, vel: out * (1.5 + k * 1.1) + V3(sin(k * 2.4 + c.pos.x), cos(k * 1.9), cos(k * 2.4)) * 1.3, scale: 0.35, grow: 1.7) }
         if simd_length_squared(c.pos - lastCamera) < 80 * 80 { confetti(c.pos, id == 0 ? 26 : 8, speed: 6) }
     }
+    /// Everything that needs its own motion in the temporal and blur passes.
+    var movers: [Mover] {
+        var m = chars.values.filter { !$0.root.isHidden }.map { Mover($0.root, V3(0, 1.02, 0), V3(0.75, 0.98, 0.85)) }
+        m += shots.values.map { Mover($0, .zero, V3(0.17, 0.17, 0.3)) }; m += targets.map { Mover($0, V3(0, 0.1, 0), V3(0.8, 0.9, 0.3)) }
+        if let b = barge { m.append(Mover(b.node, .zero, V3(16, 22, 24))) }
+        return m + (yard?.movers ?? [])
+    }
     func character(_ id: Int) -> CharacterNode? { chars[id] }
     /// Which of the six people someone is, for their voice.
     func person(_ id: Int) -> Int { id == 0 ? outfit.person ?? 0 : match.contenders.first { $0.id == id }.flatMap { Outfit.rival($0.outfit).person } ?? 0 }
