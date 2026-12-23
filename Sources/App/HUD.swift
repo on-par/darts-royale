@@ -28,12 +28,13 @@ struct HUDView: View {
             let tall = g.size.height > 500, c = CGPoint(x: g.size.width / 2, y: g.size.height / 2)
             ZStack {
                 VStack(spacing: 0) {
-                    HStack(alignment: .top) { mapPanel(tall); Spacer(); feed }
+                    HStack(alignment: .top) { if mode != .callShot { mapPanel(tall) }; Spacer(); feed }
                     Spacer()
                 }
-                VStack(spacing: 6) { topBar; if let t = s.caption, settings.subtitles { caption(t) }; if mode == .range { rangePanel }; Spacer() }.padding(.horizontal, 130)
-                VStack(spacing: 7) { Spacer(); center; if let d = s.drop { DropPanel(d: d, now: s.now, pad: pad, tall: tall).allowsHitTesting(false) }; bottom(tall) }
-                if model.showMap { bigMap(min(g.size.width, g.size.height) * 0.86).position(c) }
+                VStack(spacing: 6) { if mode == .callShot { Color.clear.frame(height: 36) } else { topBar }; if let t = s.caption, settings.subtitles { caption(t) }; if mode == .range { rangePanel }; Spacer() }.padding(.leading, mode == .callShot ? (tall ? 310 : 250) : 130).padding(.trailing, mode == .callShot ? 8 : 130)
+                VStack(spacing: 7) { Spacer(); center; if let d = s.drop { DropPanel(d: d, now: s.now, pad: pad, tall: tall).allowsHitTesting(false) }; if mode != .callShot { bottom(tall) } }
+                if let c = s.call { CallHUD(session: session, c: c, pad: pad, tall: tall) }
+                if model.showMap && mode != .callShot { bigMap(min(g.size.width, g.size.height) * 0.86).position(c) }
             }.padding(.horizontal, 8).padding(.vertical, 6)
         }
     }
@@ -106,7 +107,7 @@ struct HUDView: View {
         if s.life == .out && mode == .brawl { Text("Back in a moment…").font(.toy(18)).foregroundStyle(.white).outlined() }
         if s.life == .gliding { Text("Look down to dive").font(.label(13)).foregroundStyle(.white).outlined() }
         if mode.isRoyale && s.soakDistance > 0 && s.life == .active && (s.shrinking || s.soakTimer < 25) { HStack(spacing: 5) { Image(systemName: "figure.run"); Text("Dry zone \(Int(s.soakDistance)) m") }.font(.toy(14)).foregroundStyle(Ink.sky).outlined() }
-        if let p = s.prompt, s.life != .aboard {
+        if let p = s.prompt, s.life != .aboard, mode != .callShot {
             HStack(spacing: 7) {
                 if pad { Image(systemName: PadReader.shared.glyph(\.buttonX)).font(.system(size: 18, weight: .bold)) } else { Image(systemName: "hand.tap.fill") }
                 Text(p).font(.toy(14)).lineLimit(1)

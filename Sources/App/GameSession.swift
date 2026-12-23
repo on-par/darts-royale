@@ -32,6 +32,7 @@ struct HUDState {
     var chrono: String?
     var drop: HUDDrop?
     var now: Double = 0
+    var call: HUDCall?
 }
 
 final class HUDModel: ObservableObject {
@@ -97,7 +98,7 @@ final class GameSession: NSObject, SCNSceneRendererDelegate {
         if match.mode.isRoyale { yaw = yawPitch(simd_normalize(match.barge.to - match.barge.from)).yaw }
         audio.setMusic(false)
         applySettings()
-        if match.mode == .range { h.life = .active }
+        if match.mode == .range || match.mode == .callShot { h.life = .active }
     }
     private func applySettings() {
         world.apply(settings.quality)
@@ -124,6 +125,9 @@ final class GameSession: NSObject, SCNSceneRendererDelegate {
         if paused { return }
         clock += Double(dt)
         let me = match.player
+        #if targetEnvironment(simulator)
+        pilot?.drive(match, self, aim: aimPoint(), dt: dt)
+        #endif
         var cmd = readInput(dt)
         if me.bot != nil { yaw += wrapAngle(me.yaw - yaw) * min(1, dt * 14); pitch += (me.pitch - pitch) * min(1, dt * 14) }
         placeCamera(dt, 0)
@@ -138,7 +142,7 @@ final class GameSession: NSObject, SCNSceneRendererDelegate {
         if steps > 0 { pending = [] }
         let alpha = clampf(acc / Match.dt, 0, 1)
         placeCamera(dt, alpha)
-        renderer.hidePlayer = firstPerson && spectate == nil && me.life == .active
+        renderer.hidePlayer = firstPerson && spectate == nil && me.life == .active && !watchingBot
         updateViewmodel(dt)
         if viewmodel.isHidden { renderer.barrel = nil } else {
             let tip = vmBlaster.simdConvertPosition(BlasterModel.muzzle(me.blaster) * 1.12, to: nil), aim = cmd.aimPoint ?? camPos
@@ -186,17 +190,31 @@ final class GameSession: NSObject, SCNSceneRendererDelegate {
         c.melee = c.melee || down.contains(.melee); c.interact = c.interact || down.contains(.use)
         if let s = slotRequest { c.select = s; slotRequest = nil }
         if nextGadget { c.nextGadget = true; nextGadget = false }
-        let look = t.look * 0.0052 * settings.look.touch * (aiming ? settings.look.aimScale : 1) * friction
+        let care: Float = planted ? TouchLook.care(t.look) : 1
+        let look = t.look * TouchLook.perPoint * settings.look.touch * (aiming ? settings.look.aimScale : 1) * friction * care
         yaw -= look.x; pitch += look.y * (settings.look.invertY ? -1 : 1) * 0.85
         if simd_length(t.look) > 0 { yaw += assistNudge.x; pitch += assistNudge.y }
         if settings.gyro && pad == nil { let g = gyro.delta(dt, flipped: landscapeRight()) * settings.look.gyro; yaw -= g.x; pitch += g.y }
         // Optional auto-fire for touch only
         if settings.autoFire && pad == nil && h.onEnemy && me.life == .active { c.fire = c.fire || (me.blaster.info.mech == .airTank || me.blaster.info.mech == .bow ? me.blaster.charge < 0.98 : true) }
         keyboard(&c, dt)
+        if pressUse { c.interact = true; pressUse = false }
+        if let g = match.call, planted { steady(&c, g, dt) }
         yaw = wrapAngle(yaw); pitch = clampf(pitch, -1.35, 1.3)
         return c
     }
-    var slotRequest: Int?, nextGadget = false
+    #if targetEnvironment(simulator)
+    private let pilot = DebugLaunch.has("pilot") ? ThumbPilot() : nil
+    #endif
+    var slotRequest: Int?, nextGadget = false, pressUse = false
+
+    /// Feet planted for a called shot: the move stick is free, so it does the fine work.
+    private var planted: Bool { guard let g = match.call, g.phase == .plan || g.phase == .attempt else { return false }; return g.phase == .attempt || match.player.aiming }
+    private func steady(_ c: inout Command, _ g: CallShot, _ dt: Float) {
+        let disc = match.player.blaster.family == .disc
+        if !disc { yaw -= c.move.x * abs(c.move.x) * 0.16 * dt }          // discs use it to bend instead
+        pitch += c.move.y * abs(c.move.y) * 0.12 * dt
+    }
 
     /// Keyboard and mouse, mostly for iPad and the simulator.
     private var keysDown: Set<Int> = []
@@ -223,6 +241,9 @@ final class GameSession: NSObject, SCNSceneRendererDelegate {
 
     // MARK: Camera
 
+    /// Other people's turns are watched from behind them.
+    private var watchingBot: Bool { match.mode == .callShot && match.player.bot != nil }
+
     private func placeCamera(_ dt: Float, _ alpha: Float) {
         let me = match.player
         let watch: Contender = {
@@ -234,7 +255,7 @@ final class GameSession: NSObject, SCNSceneRendererDelegate {
         let zoomed = me.aiming && watch === me && me.life == .active && me.reloading <= 0
         aimT += ((zoomed ? 1 : 0) - aimT) * min(1, dt * 13)
         kick = max(0, kick - dt * 7); shake = max(0, shake - dt * 2.4)
-        let fp = firstPerson && watch === me && me.life == .active
+        let fp = firstPerson && watch === me && me.life == .active && !watchingBot
         eyeH += (watch.height - eyeH) * min(1, dt * 12)
         let f = direction(yaw: yaw, pitch: pitch), r = rightOf(yaw: yaw)
         let zoom = lerpf(1, max(1, me.blaster.zoom * (fp ? 1.05 : 0.95)), aimT)
@@ -290,6 +311,7 @@ final class GameSession: NSObject, SCNSceneRendererDelegate {
 
     private func aimPoint() -> V3 {
         let me = match.player, f = direction(yaw: yaw, pitch: pitch)
+        if match.mode == .callShot { h.onEnemy = false; return camPos + f * (max(0, simd_dot(me.eye - camPos, f)) + 14) }    // a fixed distance, so the line never jumps as the reticle crosses an edge
         // Start beside the player so cover between camera and body is ignored
         let skip = max(0, simd_dot(me.eye - camPos, f)), a = camPos + f * skip, b = a + f * 110
         var t = match.world.raycast(a, b)?.t ?? 1
@@ -302,7 +324,7 @@ final class GameSession: NSObject, SCNSceneRendererDelegate {
     }
 
     private func updateViewmodel(_ dt: Float) {
-        let me = match.player, fp = firstPerson && me.life == .active && spectate == nil
+        let me = match.player, fp = firstPerson && me.life == .active && spectate == nil && !watchingBot
         viewmodel.isHidden = !fp
         guard fp else { return }
         let b = me.blaster, k = "\(b.spec)-\(b.tier)-\(b.mods.rawValue)"
@@ -321,15 +343,15 @@ final class GameSession: NSObject, SCNSceneRendererDelegate {
         let whirr = me.blaster.info.mech == .flywheel && me.life == .active ? me.blaster.charge : 0
         let others = match.contenders.filter { $0.id != 0 && $0.life == .active && $0.blaster.info.mech == .flywheel && $0.blaster.charge > 0.1 }.map { ($0.pos, $0.blaster.charge) }.sorted { simd_length_squared($0.0 - camPos) < simd_length_squared($1.0 - camPos) }.prefix(2)
         let edge = match.soak.radius - simd_length(V2(me.pos.x, me.pos.z) - match.soak.center)
-        audio.listen(pos: camPos, yaw: yaw, whine: whirr, others: Array(others), soak: match.mode == .range ? 0 : clampf(1 - edge / 26, 0, 1), sea: match.mode == .range ? 0.1 : clampf((camPos.z + 20) / 130, 0.05, 1))
+        audio.listen(pos: camPos, yaw: yaw, whine: whirr, others: Array(others), soak: match.mode == .range || match.mode == .callShot ? 0 : clampf(1 - edge / 26, 0, 1), sea: match.mode == .range ? 0.1 : clampf((camPos.z + 20) / 130, 0.05, 1))
     }
 
     // MARK: Events
 
     private func id() -> Int { nextID += 1; return nextID }
     private func pos(_ i: Int) -> V3 { match.contenders.first { $0.id == i }?.chest ?? .zero }
-    private func sound(_ s: AudioEngine.Sound, _ who: Int, _ g: Float = 1) { who == 0 ? audio.play(s, g) : audio.play(s, at: pos(who), g) }
-    private func cry(_ c: AudioEngine.Cry, _ who: Int, _ g: Float = 1) { audio.cry(c, who: who, person: renderer.person(who), at: who == 0 && spectate == nil ? nil : pos(who) + V3(0, 0.4, 0), g) }
+    private func sound(_ s: AudioEngine.Sound, _ who: Int, _ g: Float = 1) { who == match.me ? audio.play(s, g) : audio.play(s, at: pos(who), g) }
+    private func cry(_ c: AudioEngine.Cry, _ who: Int, _ g: Float = 1) { audio.cry(c, who: who, person: renderer.person(who), at: who == match.me && spectate == nil ? nil : pos(who) + V3(0, 0.4, 0), g) }
     private func ground(_ who: Int) -> Surface { let p = pos(who); return match.world.ground(p.x, p.z, maxY: p.y + 0.2).surface }
     private func notice(_ s: String) { h.notice = s; noticeUntil = clock + 1.8 }
     private func cue(_ p: V3) {
@@ -344,62 +366,62 @@ final class GameSession: NSObject, SCNSceneRendererDelegate {
             case .fired(let who, let spec, let p, _, let power):
                 let s = Arsenal.all[spec]
                 let snd: AudioEngine.Sound = s.mech == .airTank ? .air : s.mech == .bow ? .bow : s.family == .disc ? .discShot : s.mech == .flywheel ? .flywheelShot : .spring
-                if who == 0 { audio.play(snd, 0.75 * power); kick = min(1.2, kick + (s.auto ? 0.35 : 0.9)); if !s.auto || match.tick % 2 == 0 { Haptics.shared.play(.shot) } }
+                if who == match.me { audio.play(snd, 0.75 * power); kick = min(1.2, kick + (s.auto ? 0.35 : 0.9)); if !s.auto || match.tick % 2 == 0 { Haptics.shared.play(.shot) } }
                 else { audio.play(snd, at: p, 0.9); if s.family == .jumbo || s.family == .rocket { audio.play(.whistle, at: p, 0.6) }; if match.contenders.indices.contains(who), match.contenders[who].team != myTeam { cue(p) } }
                 renderer.character(who)?.fired()
                 if s.mech == .airTank { renderer.puff(p, size: 0.3) }
-            case .dry(let w): if w == 0 { audio.play(.dry); if match.player.blaster.mag == 0 { notice("No \(match.player.blaster.family.name.lowercased()) left") } }
-            case .primed(let w, let snap): if w == 0 { audio.play(snap ? .snap : .prime, snap ? 0.8 : 0.5); if snap { Haptics.shared.play(.tick); pop("SNAP", 0x7CF5FF) } } else { audio.play(.prime, at: pos(w), 0.4) }
-            case .reload(let w, let started): sound(started ? .reload : .reloadDone, w, w == 0 ? 0.6 : 0.4)
-            case .swapped(let w): if w == 0 { audio.play(.swap, 0.5) }
+            case .dry(let w): if w == match.me { audio.play(.dry); if match.player.blaster.mag == 0 { notice("No \(match.player.blaster.family.name.lowercased()) left") } }
+            case .primed(let w, let snap): if w == match.me { audio.play(snap ? .snap : .prime, snap ? 0.8 : 0.5); if snap { Haptics.shared.play(.tick); pop("SNAP", 0x7CF5FF) } } else { audio.play(.prime, at: pos(w), 0.4) }
+            case .reload(let w, let started): sound(started ? .reload : .reloadDone, w, w == match.me ? 0.6 : 0.4)
+            case .swapped(let w): if w == match.me { audio.play(.swap, 0.5) }
             case .bounce(let p, _): audio.play(.bounce, at: p, 0.6)
             case .impact(let p, let n, let f, let on): audio.play(.impact(on), at: p, f == .dart ? 0.75 : 1); renderer.stick(p, n, f); if simd_length_squared(p - camPos) < 1600 { renderer.pop(p, normal: n) }
             case .hit(let t, let by, let amount, let zone, let p, let padded):
-                if by == 0 && t != 0 {
+                if by == match.me && t != match.me {
                     h.hitFlash = clock; h.hitBeacon = zone == .beacon
                     audio.play(zone == .beacon ? .beacon : padded ? .padHit : .thwap, at: p, 1.3); audio.play(zone == .beacon ? .beacon : .thwap, 0.3); Haptics.shared.play(.hit)
                     pop("\(Int(amount.rounded()))", zone == .beacon ? 0xFFD166 : padded ? 0x8ED1FC : 0xFFFFFF, big: zone == .beacon)
-                } else if t == 0 {
+                } else if t == match.me {
                     audio.play(padded ? .padHit : .thwap, 0.9); Haptics.shared.play(.hurt); shake = min(1, shake + amount / 60)
                     let src = by >= 0 && by < match.contenders.count ? match.contenders[by].pos : p
                     h.hurtAngles.append((id(), wrapAngle(yawPitch(flat(src - match.player.pos)).yaw - yaw), clock))
                 } else { audio.play(padded ? .padHit : .thwap, at: p, 0.8) }
-                if !padded || zone == .beacon || Int.random(in: 0..<3) == 0 { cry(.hurt, t, t == 0 ? 0.55 : by == 0 ? 1.5 : 1.0) }
+                if !padded || zone == .beacon || Int.random(in: 0..<3) == 0 { cry(.hurt, t, t == match.me ? 0.55 : by == match.me ? 1.5 : 1.0) }
                 renderer.pop(p, normal: safeNormalize(camPos - p), big: zone == .beacon)
                 renderer.character(t)?.flinch(from: by >= 0 && by < match.contenders.count ? match.contenders[by].pos : p)
-            case .downed(let t, let by): if by == 0 { pop("DOWN", 0xFFD166, big: true) }; if t == 0 { audio.play(.lose, 0.5) }; feed(by, t, "arrow.down.circle.fill")
+            case .downed(let t, let by): if by == match.me { pop("DOWN", 0xFFD166, big: true) }; if t == match.me { audio.play(.lose, 0.5) }; feed(by, t, "arrow.down.circle.fill")
             case .out(let t, let by, let spec):
-                renderer.confetti(pos(t), 26); audio.play(.tagOut, at: pos(t), 0.9); cry(.beaten, t, by == 0 ? 1.5 : 1)
-                if by == 0 { h.tagFlash = clock; audio.play(.tagOut, 0.35); Haptics.shared.play(.tag); pop("TAGGED OUT", 0xFF6B2C, big: true) }
+                renderer.confetti(pos(t), 26); audio.play(.tagOut, at: pos(t), 0.9); cry(.beaten, t, by == match.me ? 1.5 : 1)
+                if by == match.me { h.tagFlash = clock; audio.play(.tagOut, 0.35); Haptics.shared.play(.tag); pop("TAGGED OUT", 0xFF6B2C, big: true) }
                 feed(by, t, spec >= 0 ? "target" : by == nil ? "drop.fill" : "hand.raised.fill")
-                if t == 0 {
+                if t == match.me {
                     aimToggle = false; crouchToggle = false; audio.play(.lose)
                     spectate = by ?? match.contenders.first { $0.team == myTeam && $0.isUp }?.id ?? match.contenders.first { $0.isUp }?.id
                 }
                 if t == spectate { spectate = match.contenders.first { $0.team == myTeam && $0.isUp }?.id ?? by ?? match.contenders.first { $0.isUp }?.id }
                 if match.mode.isRoyale, !match.contenders.contains(where: { $0.team == myTeam && $0.life != .out }), finishTimer < 0 { finishTimer = 3.2 }
-            case .revived(let t, let by): if t == 0 || by == 0 { audio.play(.thwap, 0.6); notice(t == 0 ? "High five! You're back in" : "High five!") }
-            case .respawned(let w): if w == 0 { yaw = match.player.yaw; pitch = 0; spectate = nil; aimToggle = false }
-            case .pickup(let w, let s): if w == 0 { audio.play(.pickup, 0.5); notice(s) }
+            case .revived(let t, let by): if t == match.me || by == match.me { audio.play(.thwap, 0.6); notice(t == match.me ? "High five! You're back in" : "High five!") }
+            case .respawned(let w): if w == match.me { yaw = match.player.yaw; pitch = 0; spectate = nil; aimToggle = false }
+            case .pickup(let w, let s): if w == match.me { audio.play(.pickup, 0.5); notice(s) }
             case .chest(let p, let k): audio.play(.chest, at: p, 1); renderer.confetti(p + V3(0, 0.5, 0), k == .toy ? 14 : 40, speed: 3.5)
             case .denied(let s): audio.play(.dry); notice(s)
-            case .jump(let w): sound(.jump, w, 0.4); if w == 0 || Int.random(in: 0..<3) == 0 { cry(.effort, w, w == 0 ? 0.16 : 0.4) }
+            case .jump(let w): sound(.jump, w, 0.4); if w == match.me || Int.random(in: 0..<3) == 0 { cry(.effort, w, w == match.me ? 0.16 : 0.4) }
             case .land(let w): sound(.land, w, 0.5); if simd_length_squared(pos(w) - camPos) < 900 { renderer.puff(pos(w) - V3(0, 1.1, 0)) }
             case .slide(let w): sound(.slide, w, 0.5)
             case .roll(let w): sound(.roll, w, 0.5)
-            case .step(let w): if w == 0 { audio.play(.step(ground(w)), 0.22) } else { audio.play(.step(ground(w)), at: pos(w), 0.7) }
+            case .step(let w): if w == match.me { audio.play(.step(ground(w)), 0.22) } else { audio.play(.step(ground(w)), at: pos(w), 0.7) }
             case .called(let team, let n):
                 renderer.barge?.called()
                 if team == myTeam && match.player.isPlayer { audio.play(.bell, 0.8); audio.play(.prime, 0.6); Haptics.shared.play(.tag); caption("Bea", "Number \(n)! That's \(match.mode == .royaleSquads ? "your squad" : "you"). Into the cannon.") } else { audio.play(.bounce, 0.35) }
             case .tossed(let n): audio.play(.swap, 0.6); audio.play(.bounce, 0.5); notice("Number \(n) goes back in")
-            case .launch(let w): renderer.launched(w); if w == 0 { audio.play(.cannon); shake = 1; Haptics.shared.play(.tag) } else { audio.play(.cannon, at: pos(w), 0.8) }
+            case .launch(let w): renderer.launched(w); if w == match.me { audio.play(.cannon); shake = 1; Haptics.shared.play(.tag) } else { audio.play(.cannon, at: pos(w), 0.8) }
             case .melee(let w): sound(.noodle, w, 0.6); renderer.character(w)?.noodle()
             case .burst(let p, _): audio.play(.pop, at: p, 1.2); renderer.confetti(p, 30, speed: 7); renderer.pop(p, normal: V3(0, 1, 0), big: true); if simd_length(p - camPos) < 9 { shake = 0.8 }
             case .fort(let p): audio.play(.fort, at: p)
             case .vacuum(let p): audio.play(.vacuum, at: p)
             case .trampoline(let p): audio.play(.trampoline, at: p)
             case .cannon(let p): audio.play(.cannon, at: p); renderer.puff(p, size: 0.8, up: 2)
-            case .snack(let w, let done): if w == 0 { audio.play(done ? .pickup : .snack, 0.6) }
+            case .snack(let w, let done): if w == match.me { audio.play(done ? .pickup : .snack, 0.6) }
             case .soak(_, let shrinking): audio.play(shrinking ? .horn : .bell, 0.6); if shrinking { notice("The Soak is moving") }
             case .supply(let p, let grail): audio.play(.supply, 0.7); notice(grail ? "Grail crate inbound" : "Supply drop inbound"); _ = p
             case .caption(let w, let s): caption(w, s)
@@ -410,9 +432,19 @@ final class GameSession: NSObject, SCNSceneRendererDelegate {
             case .nearMiss(let p): audio.play(.near, at: p, 1)
             case .drill(let started): audio.play(started ? .bell : .horn, 0.7); if !started { DispatchQueue.main.async { let b = Profile.shared; if self.match.range.score > b.data.bestDrill { b.data.bestDrill = self.match.range.score } } }
             case .tutorial(let i): if i >= 0 { audio.play(.bell, 0.4) }
+            case .stepUp(let i):
+                let c = match.contenders[i]
+                yaw = c.yaw; pitch = c.pitch; aimToggle = false; crouchToggle = false; h.pops = []; armLen = 0.4
+            case .shotCalled: audio.play(.bell, 0.35); Haptics.shared.play(.tick)
+            case .struck(let i, let p):
+                let kind = match.call.yard.targets[i].kind
+                renderer.struck(i); renderer.pop(p, normal: V3(0, 0, -1), big: true); audio.play(.thwap, at: p, 0.8); Haptics.shared.play(.hit)
+                switch kind { case .bell: audio.play(.bell, at: p, 1.6); case .cans: audio.play(.impactMetal, at: p, 1.6); audio.play(.impactMetal, at: p + V3(0.4, 0, 0), 1); case .duck: audio.play(.impactPlastic, at: p, 1.4); case .horn: audio.play(.horn, at: p, 1.5); case .pinwheel: audio.play(.whistle, at: p, 1) }
+            case .verdict(let made):
+                if made { Haptics.shared.play(.tag); audio.play(.win, 0.35); if let k = match.call.call { renderer.confetti(match.call.yard.targets[k.route.target].at(match.time), 40, speed: 5) } } else { audio.play(.puff, 0.5) }
             case .ended:
-                audio.play(match.winner == myTeam ? .win : .horn, 0.8)
-                if match.winner == myTeam { renderer.confetti(match.player.pos + V3(0, 3, 0), 90, speed: 7) }
+                audio.play(match.winner == match.player.team ? .win : .horn, 0.8)
+                if match.winner == match.player.team { renderer.confetti(match.player.pos + V3(0, 3, 0), 90, speed: 7) }
                 if finishTimer < 0 { finishTimer = 3.4 }
             }
         }
@@ -448,11 +480,13 @@ final class GameSession: NSObject, SCNSceneRendererDelegate {
         h.aiming = aimT > 0.5; h.scoped = b.zoom > 2.4 && aimT > 0.8
         let loose = b.spread * (me.aiming ? 0.4 : 1) * (simd_length(flat(me.vel)) > 3 ? 1.25 : 1) * (me.onGround ? 1 : 1.9)
         h.spread += (CGFloat(7 + loose * 5) + CGFloat(kick) * 6 - h.spread) * 0.4
+        if m.mode == .callShot { h.spread = 5 }
         h.alive = m.mode == .royaleSquads ? m.aliveTeams : m.aliveCount; h.tags = me.stats.tags; h.scores = m.scores; h.clock = m.timeLeft
         h.soakTimer = m.soak.timer; h.shrinking = m.soak.shrinking; h.soaked = me.soaked && me.life == .active
         h.soakDistance = max(0, simd_length(V2(me.pos.x, me.pos.z) - m.soak.nextCenter) - m.soak.nextRadius)
         h.place = m.map.place(at: me.pos)?.name ?? "Marlow Point"
-        h.prompt = me.life == .active ? m.interaction(for: me)?.label : me.life == .aboard ? "Launch" : nil
+        h.prompt = me.life == .active ? (m.mode == .callShot ? nil : m.interaction(for: me)?.label) : me.life == .aboard ? "Launch" : nil
+        if let g = m.call { h.call = HUDCall(m); if g.phase == .plan && g.problem == nil && me.bot == nil { h.prompt = "Call it" } }
         if now > captionUntil { h.caption = nil }; if now > noticeUntil { h.notice = nil }; if now > chronoUntil { h.chrono = nil }
         h.pops.removeAll { now - $0.born > 0.9 }; h.feed.removeAll { now - $0.born > 5.5 }; h.hurtAngles.removeAll { now - $0.born > 1.1 }; h.sounds.removeAll { now - $0.born > 0.9 }
         h.pos = V2(me.pos.x, me.pos.z); h.yaw = yaw
@@ -468,13 +502,15 @@ final class GameSession: NSObject, SCNSceneRendererDelegate {
             guard simd_dot(p - camPos, direction(yaw: yaw, pitch: pitch)) > 0.5 else { return }
             let q = r.projectPoint(SCNVector3(p)); marks.append(HUDMarker(id: key, point: CGPoint(x: CGFloat(q.x), y: CGFloat(q.y)), text: text, symbol: sym, color: c))
         }
-        for c in m.contenders where c.id != 0 && c.team == me.team && c.life != .out && c.life != .aboard && m.mode != .range { let d = Int(simd_length(c.pos - me.pos)); mark(c.id, c.pos + V3(0, c.life == .downed ? 1.3 : 2.3, 0), c.life == .downed ? "High-five! \(d) m" : (d > 12 ? "\(d) m" : c.name), c.life == .downed ? "hand.raised.fill" : "arrowtriangle.down.fill", c.life == .downed ? 0xFFD166 : 0x35D0FF) }
+        for c in m.contenders where c.id != match.me && c.team == me.team && c.life != .out && c.life != .aboard && m.mode != .range && m.mode != .callShot { let d = Int(simd_length(c.pos - me.pos)); mark(c.id, c.pos + V3(0, c.life == .downed ? 1.3 : 2.3, 0), c.life == .downed ? "High-five! \(d) m" : (d > 12 ? "\(d) m" : c.name), c.life == .downed ? "hand.raised.fill" : "arrowtriangle.down.fill", c.life == .downed ? 0xFFD166 : 0x35D0FF) }
         if me.life == .aboard { mark(-1, m.onBarge(BargeModel.spot(0) + V3(0, 2.2, 0)), "You", "arrowtriangle.down.fill", 0x35D0FF) }
         for c in m.chests where !c.opened && c.kind != .toy { mark(1000 + c.id, c.pos + V3(0, c.fall + 3, 0), "\(Int(simd_length(c.pos - me.pos))) m", c.kind == .grail ? "crown.fill" : "shippingbox.fill", c.kind == .grail ? 0xFFC531 : 0x3FA7FF) }
         for (i, s) in m.map.stations.enumerated() where simd_length(s.pos - me.pos) < 28 { mark(5000 + i, s.pos + V3(0, 1.75, 0), s.label, "bell.fill", 0xFFD166) }
         if m.mode == .range { for (i, t) in m.map.targets.enumerated() where t.active && !t.label.isEmpty { mark(6000 + i, t.at(m.time) + V3(0, 0.95, 0), t.label, "", 0xFFFFFF) } }
+        if let g = m.call, g.phase == .plan || g.phase == .attempt { for (i, t) in g.yard.targets.enumerated() where g.phase == .plan || g.call?.route.target == i { mark(7000 + i, t.at(m.time) + V3(0, t.radius + 0.45, 0), t.name, g.call != nil ? "arrowtriangle.down.fill" : "", g.call != nil ? 0xFFC531 : 0xFFFFFF) } }
         h.markers = marks
+        let show = m.call.map { g -> Set<TouchButton> in me.bot != nil ? [.pause] : g.phase == .plan ? [.pause, .camera, .fire, .aim, .swap] : g.phase == .attempt ? [.pause, .camera, .fire, .aim] : [.pause] }
         let snap = h, use = h.prompt != nil, aim = aimToggle
-        DispatchQueue.main.async { self.hud.s = snap; self.touchFeedback?(use, aim); self.touch.onPhase?(snap.life, snap.drop?.canThrow ?? false) }
+        DispatchQueue.main.async { self.hud.s = snap; self.touchFeedback?(use, aim); self.touch.onButtons?(show); self.touch.onPhase?(snap.life, snap.drop?.canThrow ?? false) }
     }
 }

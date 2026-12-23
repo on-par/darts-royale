@@ -13,6 +13,7 @@ struct GameView: View {
             Stage(session: session, pad: pad.controller != nil, active: !hud.paused && app.results == nil).ignoresSafeArea()
             HUDView(session: session, model: hud, pad: pad.controller != nil).opacity(hud.paused || app.results != nil ? 0 : 1)
             if let r = app.results { ResultsView(r: r).transition(.move(edge: .bottom).combined(with: .opacity)) }
+            else if !hud.paused, let c = hud.s.call, let n = c.passTo { PassCard(session: session, name: n, why: c.passWhy) }
             else if hud.paused {
                 Color.black.opacity(0.4).ignoresSafeArea()
                 if inSettings { SettingsView { inSettings = false; session.settings = Profile.shared.data.settings } }

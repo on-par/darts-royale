@@ -5,9 +5,11 @@ struct HomeView: View {
     @ObservedObject var profile = Profile.shared
     @ObservedObject var pad = PadReader.shared
     @State private var arena = 0
+    @Environment(\.verticalSizeClass) private var vertical
+    private var compact: Bool { vertical == .compact }
     var body: some View {
         let d = profile.data, lv = Profile.level(d.xp)
-        NavScreen(initial: "solo") {
+        NavScreen(initial: "call") {
             GeometryReader { g in
                 let tall = g.size.height > 500
                 VStack(alignment: .leading, spacing: tall ? 18 : 9) {
@@ -22,7 +24,8 @@ struct HomeView: View {
                         }.padding(.horizontal, 14).padding(.vertical, 8).dieCut(Ink.cream, radius: 14)
                     }
                     Spacer(minLength: 0)
-                    VStack(alignment: .leading, spacing: tall ? 14 : 9) {
+                    VStack(alignment: .leading, spacing: tall ? 14 : 8) {
+                        card("call", "Call Your Shot", "Trick shots off the pier. Make it, then dare them to match it", "scope", Color(hex: 0xD6336C)) { app.screen = .callSetup }
                         HStack(spacing: 10) {
                             card("solo", "Mini Royale", "Solo · 24 Contenders", "crown.fill", Ink.orange) { app.play(.royaleSolo) }
                             card("squads", "Squads", "Six teams of four", "person.3.fill", Color(hex: 0x7B4FA6)) { app.play(.royaleSquads) }
@@ -50,10 +53,10 @@ struct HomeView: View {
         let act = { AudioEngine.shared.play(.snap, 0.6); go() }
         return Button(action: act) {
             HStack(spacing: 11) {
-                Image(systemName: sym).font(.system(size: 22, weight: .black)).foregroundStyle(c).frame(width: 42, height: 42).background(Circle().fill(.white))
+                Image(systemName: sym).font(.system(size: 22, weight: .black)).foregroundStyle(c).frame(width: compact ? 36 : 42, height: compact ? 36 : 42).background(Circle().fill(.white))
                 VStack(alignment: .leading, spacing: 1) { Text(t).font(.toy(19)).lineLimit(1).minimumScaleFactor(0.7); Text(s).font(.label(12)).opacity(0.92).lineLimit(1).minimumScaleFactor(0.7) }
                 Spacer(minLength: id == "brawl" ? 26 : 0)
-            }.foregroundStyle(.white).padding(12).frame(maxWidth: .infinity, minHeight: 66).dieCut(c, radius: 18, edge: 4)
+            }.foregroundStyle(.white).padding(compact ? 8 : 12).frame(maxWidth: .infinity, minHeight: compact ? 54 : 66).dieCut(c, radius: 18, edge: 4)
         }.buttonStyle(Press()).nav(id, radius: 18, act)
     }
 }
@@ -256,8 +259,16 @@ struct HowToView: View {
 }
 
 struct ResultInfo { var title: String, subtitle: String, won: Bool, stats: [(String, String)], reward: Profile.Reward
+    var best: String?, bots = true
     init(_ m: Match) {
         let s = m.player.stats, p = m.player.placement
+        if let g = m.call {
+            won = m.winner == 0; title = m.winner.map { g.seats[$0].name + " wins!" } ?? "Shared trophy"; subtitle = g.seats.map { $0.name + "  " + ($0.letters == 0 ? "clean" : String(g.rules.word.prefix($0.letters))) }.joined(separator: "   ·   ")
+            let good = g.history.filter(\.made), hard = good.max { $0.route.steps.count < $1.route.steps.count }
+            stats = g.seats.map { ($0.name, "\($0.made)/\($0.tries)") } + [("Shots called", "\(g.history.filter { !$0.matching }.count)")]
+            best = hard.map { "Shot of the day: " + g.yard.sentence($0.route) }; bots = g.seats.contains(where: \.bot)
+            reward = Profile.shared.award(m); return
+        }
         if m.mode == .brawl { won = m.winner == 0; title = m.winner == nil ? "Dead heat" : won ? "Brawl won!" : "Good game"; subtitle = "\(m.scores[0]) – \(m.scores[1])" }
         else { won = p == 1; title = won ? "Last one dry!" : "Tagged out"; subtitle = "Placed #\(p) of \(m.mode == .royaleSquads ? "6 squads" : "\(m.contenders.count)")" }
         stats = [("Tags", "\(s.tags)"), ("Assists", "\(s.assists)"), ("Points dealt", "\(Int(s.damage))"), ("Accuracy", s.shots > 0 ? "\(min(100, s.hits * 100 / s.shots))%" : "–"), ("Beacon hits", "\(s.beaconHits)"), ("Longest tag", s.longest > 0 ? "\(Int(s.longest)) m" : "–"), ("Bank shots", "\(s.bankTags)"), ("Foam scavenged", "\(s.scavenged)")]
@@ -275,7 +286,8 @@ struct ResultsView: View {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: 4), alignment: .leading, spacing: 10) {
                         ForEach(r.stats, id: \.0) { s in VStack(alignment: .leading, spacing: 0) { Text(s.1).font(.toy(19)).monospacedDigit(); Text(s.0).font(.label(10)).opacity(0.7).lineLimit(1).minimumScaleFactor(0.7) }.foregroundStyle(Ink.navy) }
                     }
-                    Text("All opponents were bots.").font(.label(10)).foregroundStyle(Ink.navy.opacity(0.55))
+                    if let b = r.best { Text(b).font(.label(13)).foregroundStyle(Ink.teal) }
+                    if r.bots { Text(r.best == nil ? "All opponents were bots." : "Bots played in this game.").font(.label(10)).foregroundStyle(Ink.navy.opacity(0.55)) }
                 }.padding(18).frame(maxWidth: 440).dieCut(Ink.cream, radius: 22, edge: 4)
                 VStack(alignment: .leading, spacing: 7) {
                     ForEach(r.reward.lines, id: \.0) { l in HStack { Text(l.0); Spacer(); Text("+\(l.1)").monospacedDigit() }.font(.label(13)) }
