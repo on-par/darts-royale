@@ -21,29 +21,46 @@ final class CallShotTests: XCTestCase {
         XCTAssertFalse(ShotRoute(steps: [.bank(0), .through(0)], target: 1).satisfies(call))
         XCTAssertFalse(ShotRoute(steps: [], target: 0).satisfies(ShotRoute(steps: [], target: 0, bend: true)))
     }
-    func testEveryTargetCanBeHitAndTheYardIsRich() {
-        let m = match(), y = m.call.yard
-        var routes: [String: Int] = [:], hit = Set<Int>(), rng = RNG(3)
-        for _ in 0..<12000 {
-            let spec = rng.pick(CallRules.blasters), yaw = Float.pi + rng.f(-1.3, 1.3), d = direction(yaw: yaw, pitch: rng.f(-0.3, 0.3))
-            let at = V3(rng.f(13, 38), 1.5, rng.f(115, 121))
+    private func at(_ p: CallPlace, seed: UInt64 = 1, twists: Bool = false, bots: Bool = false) -> Match { var r = CallRules(); r.place = p; r.twists = twists; r.playerBots = bots; return match(r, seed: seed) }
+
+    func testBeachIsRich() { rich(.beach) }
+    func testGolfIsRich() { rich(.golf) }
+    func testDocksAreRich() { rich(.docks) }
+    func testSquareIsRich() { rich(.square) }
+    /// Every target, every thing to pass and most things to bank off are in reach, and what you bank off has a name.
+    private func rich(_ place: CallPlace) {
+        let m = at(place), y = m.call.yard
+        var routes: [String: Int] = [:], hit = Set<Int>(), rng = RNG(3), steps = Set<ShotStep>(), touches = 0, nameless: [String: Int] = [:]
+        for k in 0..<50000 {
+            let spec = rng.pick(CallRules.blasters), yaw = y.yaw + rng.f(-1.1, 1.1), d = direction(yaw: yaw, pitch: rng.f(-0.2, 0.36))
+            let at = V3(rng.f(y.lo.x, y.hi.x), 1.5, rng.f(y.lo.z, y.hi.z)), when = Float(k % 97) * 0.13
             var p = ball(m, at, at + d, spec: spec); if spec == "skimmer" { p.curve = rng.f(-0.95, 0.95) }
-            let t = y.trace(p, m.world, time: 0, points: false)
-            if t.route.target >= 0 { hit.insert(t.route.target); routes[y.sentence(t.route), default: 0] += 1 }
+            var q = p, t = when, s: [ShotStep] = []
+            var odd: [String] = [], n = 0, struck = false
+            while !q.spent {
+                switch y.advance(&q, m.world, time: t, &s) { case .bounce(let c): n += 1; if y.surface(at: c) == nil { odd.append("\(Int(c.x)),\(Int(c.y)),\(Int(c.z))") }; case .target: struck = true; default: break }
+                t += Match.dt
+            }
+            if struck { touches += n; for o in odd { nameless[o, default: 0] += 1 } }
+            let r = y.trace(p, m.world, time: when, points: false).route
+            steps.formUnion(r.steps)
+            if r.target >= 0 { hit.insert(r.target); routes[y.sentence(r), default: 0] += 1 }
         }
-        XCTAssertEqual(hit.count, y.targets.count)
-        print("yard: \(routes.count) different shots"); for r in routes.sorted(by: { $0.value > $1.value }).prefix(45) { print("  \(r.value)  \(r.key)") }
-        XCTAssertGreaterThan(routes.count, 30)
-        XCTAssertTrue(routes.keys.contains { $0.contains("Under the jetty") || $0.contains("under the jetty") })
-        XCTAssertTrue(routes.keys.contains { $0.contains("ff the boat") }); XCTAssertTrue(routes.keys.contains { $0.contains("life ring") })
+        print("\(place): \(routes.count) different shots, nameless bounces \(nameless.values.reduce(0, +)) of \(touches): \(nameless.sorted { $0.value > $1.value }.prefix(6).map { "\($0.key) x\($0.value)" })")
+        for r in routes.sorted(by: { $0.value > $1.value }).prefix(40) { print("  \(r.value)  \(r.key)") }
+        XCTAssertEqual(hit.count, y.targets.count, "out of reach: \(y.targets.indices.filter { !hit.contains($0) }.map { y.targets[$0].name })")
+        for i in y.gates.indices { XCTAssertTrue(steps.contains(.through(i)), "nothing goes \(y.gates[i].name)") }
+        XCTAssertGreaterThan(routes.count, 45)
+        XCTAssertLessThan(Float(nameless.values.reduce(0, +)), Float(touches) * 0.05)
     }
     /// The whole event rests on this: what the line shows is what the foam does.
     func testTheAimLineMatchesTheRealShot() {
         var rng = RNG(8), checked = 0
-        for k in 0..<60 {
-            let m = match(seed: UInt64(k + 1)), c = m.player
-            c.active = k % 3
-            var cmd = Command(); cmd.aim = true; cmd.yaw = .pi + rng.f(-0.9, 0.9); cmd.pitch = rng.f(-0.2, 0.15); cmd.move.x = k % 3 == 1 ? rng.f(-1, 1) : 0
+        for k in 0..<64 {
+            let m = at(CallPlace.yards[k / 4 % 4], seed: UInt64(k + 1)), c = m.player
+            c.active = k % 4
+            if k >= 32 { m.call.yard.wind = V3(4, 0, -3) }
+            var cmd = Command(); cmd.aim = true; cmd.yaw = m.call.yard.yaw + rng.f(-0.9, 0.9); cmd.pitch = rng.f(-0.2, 0.15); cmd.move.x = k % 4 == 1 ? rng.f(-1, 1) : 0
             for _ in 0..<40 { m.step(player: cmd); m.events.removeAll() }
             cmd.move = .zero; m.step(player: cmd)
             let line = m.call.preview!
@@ -55,7 +72,7 @@ final class CallShotTests: XCTestCase {
             let near = line.points.map { simd_length($0 - end) }.min()!
             XCTAssertLessThan(near, 0.8, "shot \(k) left its line"); checked += 1
         }
-        XCTAssertEqual(checked, 60)
+        XCTAssertEqual(checked, 64)
     }
     private func play(_ m: Match, limit: Float = 3000) { while !m.ended && m.time < limit { m.step(player: Command()); m.events.removeAll() } }
 
@@ -73,8 +90,51 @@ final class CallShotTests: XCTestCase {
             XCTAssertGreaterThan(set.0, 0); XCTAssertGreaterThan(matched.0, 0); XCTAssertLessThan(matched.0, matched.1)
         }
     }
+    /// A whole tour with twists: everybody calls once per place, then the games move on, and bots cope with every twist.
+    func testTourVisitsEverywhereWithTwists() {
+        var seen = Set<Int>(), twists: [CallTwist: (made: Int, tries: Int)] = [:], byPlace: [CallPlace: (made: Int, tries: Int)] = [:], calls = 0, dropped = 0, minutes: [Int] = []
+        for seed in 1...10 as ClosedRange<UInt64> {
+            let m = at(.tour, seed: seed, twists: true, bots: true); var n = 0
+            while !m.ended && m.time < 3000 {
+                m.step(player: Command()); m.events.removeAll(); seen.insert(m.call.yard.place.rawValue)
+                if m.call.history.count > n { n = m.call.history.count; let h = m.call.history.last!, g = m.call!
+                    if let t = g.twist { twists[t, default: (0, 0)].tries += 1; if h.made { twists[t]!.made += 1 } }
+                    byPlace[g.yard.place, default: (0, 0)].tries += 1; if h.made { byPlace[g.yard.place]!.made += 1 }
+                    if !h.matching { calls += 1
+                        if g.twist == .bank { XCTAssertTrue(h.text.lowercased().contains("off ")) }
+                        if g.twist == .superball { XCTAssertEqual(Arsenal.all[g.call!.spec].key, "superball") }
+                        if g.twist == .far { XCTAssertGreaterThanOrEqual(flatDistance(g.call!.spot, g.yard.targets[h.route.target].pos), CallTwist.longShot) } } }
+                if m.call.phase == .verdict && m.call.call == nil && m.call.timer > 2.59 { dropped += 1 }
+            }
+            XCTAssertTrue(m.ended, "seed \(seed)"); minutes.append(Int(m.time))
+        }
+        print("tour: \(calls) calls, \(dropped) ran out of time, seconds \(minutes)"); for (k, v) in twists { print("  \(k.name): \(v.made)/\(v.tries)") }; for (k, v) in byPlace { print("  \(k.name): \(v.made)/\(v.tries)") }
+        XCTAssertEqual(seen.count, 4); XCTAssertEqual(twists.count, CallTwist.allCases.count)
+        XCTAssertLessThan(dropped * 20, calls)
+    }
+    func testPipeAndTrampolineDoWhatTheySay() {
+        let m = at(.golf), y = m.call.yard, mouth = y.gates[0].pos
+        for spec in CallRules.blasters {
+            let r = y.trace(ball(m, V3(-34, 1.35, 62), mouth, lift: spec == "dip" ? 0.6 : 0, spec: spec), m.world, time: 0).route
+            XCTAssertEqual(y.sentence(r), "In the big pipe, bang the gong", spec)
+        }
+        // A dart sticks to a wall but not to a bouncy castle
+        let wall = y.trace(ball(m, V3(-37, 2.5, 60), V3(-37, 2.6, 43), spec: "popper"), m.world, time: 0); XCTAssertTrue(wall.bounces.isEmpty)
+        let castle = y.trace(ball(m, V3(-46, 1.5, 60), V3(-57.3, 1.6, 50), spec: "popper"), m.world, time: 0)
+        XCTAssertEqual(castle.route.steps.first.map(y.words), "off the bouncy castle")
+    }
+    func testDoubleTroubleCostsTwoAndNeverMoreThanTheWord() {
+        for seed in 1...6 as ClosedRange<UInt64> {
+            let m = at(.square, seed: seed, twists: true, bots: true); var before = m.call.seats.map(\.letters)
+            while !m.ended && m.time < 3000 {
+                let cost = m.call.cost; m.step(player: Command()); m.events.removeAll(); let now = m.call.seats.map(\.letters)
+                for i in now.indices where now[i] != before[i] { XCTAssertEqual(now[i], min(4, before[i] + cost)) }
+                before = now
+            }
+        }
+    }
     func testSameSeedSameGame() {
-        func run() -> [String] { var r = CallRules(); r.playerBots = true; let m = match(r, seed: 5); play(m); return m.call.history.map { "\($0.seat)\($0.made)\($0.route)" } }
+        func run() -> [String] { var r = CallRules(); r.playerBots = true; r.place = .tour; r.twists = true; let m = match(r, seed: 5); play(m); return m.call.history.map { "\($0.seat)\($0.made)\($0.route)" } }
         XCTAssertEqual(run(), run())
     }
     func testDeviceIsPassedBetweenPeopleOnly() {

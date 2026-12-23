@@ -27,9 +27,9 @@ final class ThumbPilot {
             if clock < 3.2 {
                 spot = me.pos
                 for _ in 0..<110 {
-                    let spec = Arsenal.index(rng.pick(CallRules.blasters)), disc = Arsenal.all[spec].family == .disc, bend: Float = disc ? rng.f(-0.9, 0.9) : 0, y = wrapAngle(.pi + rng.f(-1.1, 1.1)), p = rng.f(-0.25, 0.22)
+                    let spec = Arsenal.index(Arsenal.all[rng.pick(me.hands).spec].key), disc = Arsenal.all[spec].family == .disc, bend: Float = disc ? rng.f(-0.9, 0.9) : 0, y = wrapAngle(g.yard.yaw + rng.f(-1.1, 1.1)), p = rng.f(-0.25, 0.36)
                     let r = g.yard.trace(m.imagined(spot, spec, y, p, bend), m.world, time: m.time, points: false).route
-                    guard r.target >= 0, g.yard.targets[r.target].drift == 0, !r.steps.contains(.bank(CallYard.sand)) else { continue }
+                    guard g.yard.steady(r), !g.yard.isDull(r), m.objection(r, spec, spot) == nil else { continue }
                     let k = g.yard.sentence(r) + "\(spec)"; if ideas[k] == nil { ideas[k] = Idea(route: r, spec: spec, yaw: y, pitch: p, bend: bend) } else {
                         // Drift towards the middle of the window
                         var i = ideas[k]!; i.seen += 1; let w = 1 / Float(i.seen), a = i.yaw + wrapAngle(y - i.yaw) * w, b = i.pitch + (p - i.pitch) * w, c = i.bend + (bend - i.bend) * w

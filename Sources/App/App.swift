@@ -88,7 +88,8 @@ final class AppModel: ObservableObject {
         var c = MatchConfig(mode: mode, seed: UInt64(DebugLaunch.value("seed") ?? "") ?? UInt64.random(in: 1...UInt64.max), difficulty: p.settings.difficulty, playerName: p.name, loadout: p.loadout, arena: arena)
         c.playerIsBot = DebugLaunch.has("bot"); c.call = call
         #if targetEnvironment(simulator)
-        if DebugLaunch.mode == .callShot { c.call.playerBots = c.playerIsBot; if let n = DebugLaunch.value("people").flatMap(Int.init) { c.call.humans = n } }
+        if DebugLaunch.mode == .callShot { c.call.playerBots = c.playerIsBot; if let n = DebugLaunch.value("people").flatMap(Int.init) { c.call.humans = n }
+            if let p = DebugLaunch.value("place"), let q = CallPlace.allCases.first(where: { "\($0)" == p }) { c.call.place = q }; if DebugLaunch.has("twists") { c.call.twists = true } }
         #endif
         start(c)
     }
