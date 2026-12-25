@@ -37,7 +37,7 @@ The boundary is a wall of sprinklers and foam cannons that sweeps inward. Outsid
 - Every player wears a **tag vest** with 100 **tag points**. Hits light up panels on the vest, so health is readable on the character model itself, not only in the HUD.
 - **Padding** is the shield layer: up to 100 extra points from foam padding pickups (light, medium, heavy).
 - Hit zones: chest/back panels are standard; the **helmet beacon** is the precision target with a multiplier; limbs score reduced points.
-- At zero the player is **tagged out**. In team modes they sit down and can be **tagged back in** by a teammate (a high-five revive) for a limited time, or brought back at a **check-in booth** if a teammate carries their wristband there.
+- At zero the player is **tagged out**. In team modes they go down on hands and knees, can crawl, and can be **tagged back in** by a teammate (a high-five revive) for a limited time, or brought back at a **check-in booth** if a teammate carries their wristband there.
 - Tagged-out players spill their backpack as loot.
 
 ### Movement

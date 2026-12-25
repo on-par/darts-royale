@@ -80,7 +80,7 @@ final class CharacterNode {
     private(set) var blasterNode: SCNNode?
     private let body = SCNNode(), rig: Rig, chute = SCNNode()
     private var pads: [SCNNode] = []
-    private var blasterKey = "", phase: Float = 0, clock = Float.random(in: 0...9), crouch: Float = 0, kick: Float = 0, outTime: Float = 0, swing: Float = 0, lower: Float = 0, moving: Float = 0, air: Float = 0, aimUp: Float = 0
+    private var blasterKey = "", phase: Float = 0, clock = Float.random(in: 0...9), crouch: Float = 0, kick: Float = 0, outTime: Float = 0, down: Float = 0, rise: Float = 0, swing: Float = 0, lower: Float = 0, moving: Float = 0, air: Float = 0, aimUp: Float = 0
     private var hurt: Float = 0, hurtSide: Float = 0, face: Float = 0, leanF: Float = 0, leanS: Float = 0, shape = Shape.pistol
 
     /// A ram-air wing: eleven inflated cells on an arc, dark intakes along the front, lines gathered to two risers.
@@ -122,6 +122,8 @@ final class CharacterNode {
     }
     func fired() { kick = 1 }
     func noodle() { swing = 1 }
+    /// The box that carries this Contender's motion. A crawl trails its feet well behind.
+    var mover: Mover { Mover(root, V3(0, 1.02, 0), V3(0.75, 0.98, down > 0 || rise > 0 ? 1.2 : 0.85)) }
     /// Rock back from a dart. `from` is where it came from, in the world.
     func flinch(from: V3) { hurt = 1; let d = root.simdConvertVector(safeNormalize(flat(from - root.simdPosition)), from: nil); hurtSide = d.x }
 
@@ -139,19 +141,37 @@ final class CharacterNode {
         let v = flat(c.vel), speed = simd_length(v), fwd = simd_dot(v, flat(direction(yaw: c.yaw, pitch: 0))), side = simd_dot(v, rightOf(yaw: c.yaw))
 
         var s = Rig.Pose()
-        // Out: sit down and wave, then fade
-        if c.life == .out || c.life == .downed {
-            outTime += dt
-            let t = smooth(min(1, outTime * 2.2)), wave = c.life == .out
+        moving += ((speed > (c.life == .downed ? 0.05 : 0.4) ? 1 : 0) - moving) * min(1, dt * 9)
+        // Which way your feet travel, as the body sees it
+        let way = speed > 0.05 ? V3(side, 0, -fwd) / speed : V3(0, 0, -1)
+        // Down: on hands and knees until somebody helps. Each hand moves with the opposite knee.
+        if c.life == .downed {
+            down += dt; phase = fract(phase + speed * dt / Gait.crawlStride)
+            let t = smooth(down * 2.2), sway = sin(phase * 2 * .pi) * moving, breath = sin(clock * 1.7) * 0.006
+            func limb(_ i: Int) -> V3 { let g = Gait.crawl(fract(phase + (i == 0 ? 0 : 0.5))); return (way * g.along + V3(0, g.lift, 0)) * moving }
+            s.hips = V3(sway * 0.02, lerpf(0.90, 0.50, t), 0.24 * t); s.hipsQ = rx(-1.30 * t) * ry(sway * 0.08)
+            s.chestQ = rx(-1.38 * t) * ry(-sway * 0.08); s.headQ = rx(-0.45 * t) * ry(sin(clock * 0.9) * 0.12 * (1 - moving))
+            for i in 0..<2 { let x: Float = i == 0 ? -0.12 : 0.12; s.foot[i] = lerp3(V3(x, 0.071, 0), V3(x, 0.08, 0.68) + limb(i), t); s.footQ[i] = rx(-2.85 * t); s.knee[i] = V3(x, -t, -1) }
+            rig.legs(&s); s.hips.y += breath; rig.torso(s)
+            for (i, x) in [(0, Float(-0.20)), (1, 0.20)] { rig.hand(i, at: lerp3(V3(x * 1.3, 0.80, -0.1), V3(x, 0.03, -0.30) + limb(1 - i), t), fingers: V3(-x * 0.5, -0.05, -1), palm: V3(0, -1, 0), elbow: V3(x * 3, 0.2, 1)) }
+            rig.commit(); blasterHolder.isHidden = true; body.simdTransform = matrix_identity_float4x4
+            return
+        }
+        // No longer down: the bones ease from the crawl to whatever comes next, and arrive as `rise` runs out
+        if down > 0 { down = 0; rise = 0.35 }
+        let settle = rise > dt ? dt / rise : 1; rise = max(0, rise - dt)
+        // Out: sit down and wave, then fade. From a crawl, go straight for the sitting pose rather than up and back down.
+        if c.life == .out {
+            outTime += dt; if settle < 1 { outTime = max(outTime, 1 / 2.2) }
+            let t = smooth(min(1, outTime * 2.2))
             s.hips = V3(0, lerpf(0.90, 0.13, t), 0.12 * t); s.hipsQ = rx(0.10 * t)
-            s.chestQ = rx(-0.16 * t + sin(clock * 1.7) * 0.02); s.headQ = rx(wave ? 0.05 : -0.35 * t) * ry(sin(clock * 0.9) * 0.2)
+            s.chestQ = rx(-0.16 * t + sin(clock * 1.7) * 0.02); s.headQ = rx(0.05) * ry(sin(clock * 0.9) * 0.2)
             for i in 0..<2 { let x: Float = i == 0 ? -0.17 : 0.2; s.foot[i] = lerp3(V3(x, 0.071, 0), V3(x, 0.09, i == 0 ? -0.62 : -0.44), t); s.footQ[i] = rx(0.25 * t) * ry(i == 0 ? 0.2 : -0.2); s.knee[i] = V3(x * 1.5, 0.75, -0.6) }
             rig.legs(&s); rig.torso(s)
-            let lift: Float = wave ? 1 : 0
-            rig.hand(1, at: lerp3(V3(0.27, 0.35, -0.30), V3(0.36 + sin(outTime * 9) * 0.09, 1.02, -0.22), lift * t), fingers: lerp3(V3(0, -0.5, -1), V3(sin(outTime * 9) * 0.35, 1, 0), lift), palm: lerp3(V3(-0.3, -1, 0), V3(0, 0, -1), lift), elbow: V3(1, -0.7, 0.3))
+            rig.hand(1, at: lerp3(V3(0.27, 0.35, -0.30), V3(0.36 + sin(outTime * 9) * 0.09, 1.02, -0.22), t), fingers: V3(sin(outTime * 9) * 0.35, 1, 0), palm: V3(0, 0, -1), elbow: V3(1, -0.7, 0.3))
             rig.hand(0, at: V3(-0.27, lerpf(0.9, 0.16, t), 0.26), fingers: V3(-0.5, -0.3, 0.8), palm: V3(0, -1, -0.2), elbow: V3(-0.8, 0.2, 1))
-            rig.commit(); blasterHolder.isHidden = true; body.simdTransform = matrix_identity_float4x4
-            root.opacity = wave ? CGFloat(clampf(4.5 - outTime * 1.6, 0, 1)) : 1
+            rig.commit(settle); blasterHolder.isHidden = true; body.simdTransform = matrix_identity_float4x4
+            root.opacity = CGFloat(clampf(4.5 - outTime * 1.6, 0, 1))
             if root.opacity <= 0.01 { root.isHidden = true }
             return
         }
@@ -159,7 +179,6 @@ final class CharacterNode {
 
         crouch += ((c.crouching ? 1 : 0) - crouch) * k
         air += ((c.onGround || c.slide > 0 || c.roll > 0 ? 0 : 1) - air) * min(1, dt * 9)
-        moving += ((speed > 0.4 ? 1 : 0) - moving) * min(1, dt * 9)
         aimUp += ((c.aiming ? 1 : 0) - aimUp) * k
         leanF += (clampf(fwd * 0.028, -0.10, 0.20) - leanF) * min(1, dt * 7); leanS += (clampf(side * 0.018, -0.1, 0.1) - leanS) * min(1, dt * 7)
         lower += ((c.sprinting ? 1 : 0) - lower) * min(1, dt * 9)
@@ -171,21 +190,11 @@ final class CharacterNode {
         // Gait: each foot is planted for part of the cycle and travels back exactly as fast as the ground
         let stride = 0.95 + 0.33 * speed * (1 - 0.25 * crouch), stance = min(lerpf(0.60, 0.30, run), 0.74 / stride)
         phase = fract(phase + speed * dt / stride)
-        let way = speed > 0.05 ? V3(side, 0, -fwd) / speed : V3(0, 0, -1)
-        var bob: Float = 0
+        let bob = Gait.bob(phase, stance: stance)
         for i in 0..<2 {
             let sx: Float = i == 0 ? -1 : 1, t = fract(phase + (i == 0 ? 0 : 0.5)), reach = stride * stance
-            var off = V3.zero, lift: Float = 0, tip: Float = 0
-            if t < stance {
-                let u = t / stance; off = way * reach * (0.5 - u)
-                tip = u < 0.18 ? 0.30 * (1 - u / 0.18) : u > 0.6 ? -(u - 0.6) / 0.4 * 0.75 : 0
-                bob += -0.5 * cos((u - 0.5) * 2 * .pi)
-            } else {
-                let u = (t - stance) / (1 - stance); off = way * reach * (-0.5 + smooth(u))
-                lift = sin(.pi * pow(u, 0.75)) * (0.07 + 0.13 * run) + run * 0.24 * sin(.pi * min(1, u * 1.35)) * (u < 0.74 ? 1 : 0)
-                tip = u < 0.55 ? lerpf(-0.75 - 0.55 * run, -0.2, u / 0.55) : lerpf(-0.2, 0.30, (u - 0.55) / 0.45)
-            }
-            tip *= clampf(-way.z * 1.2, -0.6, 1)
+            let g = Gait.foot(t, stance: stance, run: run), off = way * reach * g.along, lift = g.lift
+            let tip = g.tip * clampf(-way.z * 1.2, -0.6, 1)
             let back = max(0, -tip) * 0.13
             let still = ry(face) .act(V3(sx * lerpf(0.13, 0.17, crouch), 0, i == 0 ? -0.13 - crouch * 0.12 : 0.13 + crouch * 0.16))
             let go = ry(face).act(V3(sx * lerpf(0.10, 0.065, run), 0, 0)) + off + V3(0, lift + back, 0)
@@ -212,7 +221,7 @@ final class CharacterNode {
         if c.roll > 0 { s.hips = V3(0, 0.62, 0.05); s.hipsQ = rx(-0.35); s.chestQ = rx(-0.95); s.headQ = rx(-1.2) }
         rig.legs(&s); rig.torso(s)
 
-        blasterHolder.isHidden = gliding
+        blasterHolder.isHidden = gliding || settle < 1
         if gliding {
             for (i, sx) in [(0, Float(-1)), (1, 1)] { rig.hand(i, at: V3(sx * 0.27, 1.86 + sin(clock * 1.1 + sx) * 0.03, -0.12), fingers: V3(sx * 0.1, 1, 0.1), palm: V3(0, -0.15, -1), elbow: V3(sx, -0.3, 0.2)) }
         } else {
@@ -230,7 +239,7 @@ final class CharacterNode {
             if c.eating != nil { off2 = (rig.head(V3(-0.02, 1.60, -0.19)), 0.75 + 0.25 * sin(clock * 9)) }
             rig.hold(shape, at: at, q, slide: slide, away: off2)
         }
-        rig.commit()
+        rig.commit(settle)
         if c.roll > 0 {
             let t = 1 - c.roll / 0.42, f = flat(direction(yaw: c.yaw, pitch: 0)), r = rightOf(yaw: c.yaw), d = V3(simd_dot(c.rollDir, r), 0, -simd_dot(c.rollDir, f))
             let q = simd_quatf(angle: -t * 2 * .pi, axis: safeNormalize(simd_cross(d, V3(0, 1, 0)), V3(1, 0, 0))), o = V3(0, 0.62, 0)
