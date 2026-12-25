@@ -127,7 +127,7 @@ final class PipelineView: UIView {
         let rs = SIMD2(max(16, Int(Float(out.x) * scale)) & ~1, max(16, Int(Float(out.y) * scale)) & ~1), rf = SIMD2<Float>(Float(rs.x), Float(rs.y))
         let phase = index % 16 + 1, jit = SIMD2((Self.halton(phase, 2) - 0.5) * 2 / rf.x, (Self.halton(phase, 3) - 0.5) * 2 / rf.y)
         let n = Float(base.zNear), f = Float(base.zFar), p11 = 1 / tan(Float(base.fieldOfView) * .pi / 360), p00 = p11 * Float(out.y) / Float(out.x)
-        var P = float4x4(0); P[0][0] = p00; P[1][1] = p11; P[2][2] = -(f + n) / (f - n); P[2][3] = -1; P[3][2] = -2 * f * n / (f - n)
+        var P = projection(p00: p00, p11: p11, near: n, far: f)
         let steady = P; P[2][0] = -jit.x; P[2][1] = -jit.y
         SCNTransaction.begin(); SCNTransaction.animationDuration = 0
         eyeCamera.zNear = base.zNear; eyeCamera.zFar = base.zFar; eyeCamera.projectionDirection = .vertical; eyeCamera.fieldOfView = base.fieldOfView; eyeCamera.projectionTransform = SCNMatrix4(P)

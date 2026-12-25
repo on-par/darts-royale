@@ -15,7 +15,6 @@ extension Match {
         case .gliding: glide(c, cmd, dt)
         case .downed:
             c.downTime -= dt
-            c.vel = V3(0, c.vel.y - Match.gravity * dt, 0)
             crawl(c, cmd, dt)
             if c.downTime <= 0 { tagOut(c, by: c.lastHitBy, spec: -1) }
         case .active:
@@ -55,7 +54,8 @@ extension Match {
 
     private func crawl(_ c: Contender, _ cmd: Command, _ dt: Float) {
         let d = flat(direction(yaw: c.yaw, pitch: 0)) * cmd.move.y + rightOf(yaw: c.yaw) * cmd.move.x
-        c.pos += d * 1.1 * dt
+        c.vel = V3(d.x * 1.1, c.vel.y - Match.gravity * dt, d.z * 1.1)
+        c.pos += flat(c.vel) * dt
         _ = world.resolve(&c.pos, radius: 0.38, height: 0.9, step: Match.step)
         c.pos.y += c.vel.y * dt
         let g = groundY(c.pos, maxY: c.pos.y + Match.step + 0.2)
