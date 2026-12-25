@@ -53,9 +53,9 @@ extension Match {
     }
 
     private func crawl(_ c: Contender, _ cmd: Command, _ dt: Float) {
-        let d = flat(direction(yaw: c.yaw, pitch: 0)) * cmd.move.y + rightOf(yaw: c.yaw) * cmd.move.x
-        c.vel = V3(d.x * 1.1, c.vel.y - Match.gravity * dt, d.z * 1.1)
-        c.pos += flat(c.vel) * dt
+        let v = (flat(direction(yaw: c.yaw, pitch: 0)) * cmd.move.y + rightOf(yaw: c.yaw) * cmd.move.x) * 1.1
+        c.vel = V3(v.x, c.vel.y - Match.gravity * dt, v.z)
+        c.pos += v * dt
         _ = world.resolve(&c.pos, radius: 0.38, height: 0.9, step: Match.step)
         c.pos.y += c.vel.y * dt
         let g = groundY(c.pos, maxY: c.pos.y + Match.step + 0.2)

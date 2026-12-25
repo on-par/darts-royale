@@ -175,7 +175,8 @@ final class Rig {
         let l = min(meshes.count - 1, d < 6.5 ? 0 : d < 20 ? 1 : 2)
         if l != shown { shown = l; for (i, m) in meshes.enumerated() { m.isHidden = i != l } }
     }
-    func commit() { for i in bones.indices { bones[i].simdPosition = P[i]; bones[i].simdOrientation = Q[i] } }
+    /// Shows the solved pose, or goes only `k` of the way to it from the one on screen.
+    func commit(_ k: Float = 1) { for i in bones.indices { bones[i].simdPosition = k < 1 ? lerp3(bones[i].simdPosition, P[i], k) : P[i]; bones[i].simdOrientation = k < 1 ? simd_slerp(bones[i].simdOrientation, Q[i], k) : Q[i] } }
 
     /// A point given on the standing body, carried along by the chest or head.
     func chest(_ p: V3) -> V3 { P[3] + Q[3].act(p - J[3]) }

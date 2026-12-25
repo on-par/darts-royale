@@ -89,7 +89,7 @@ final class MatchRenderer {
     }
     /// Everything that needs its own motion in the temporal and blur passes.
     var movers: [Mover] {
-        var m = chars.values.filter { !$0.root.isHidden }.map { Mover($0.root, V3(0, 1.02, 0), V3(0.75, 0.98, 0.85)) }
+        var m = chars.values.filter { !$0.root.isHidden }.map(\.mover)
         m += shots.values.map { Mover($0, .zero, V3(0.17, 0.17, 0.3)) }; m += targets.map { Mover($0, V3(0, 0.1, 0), V3(0.8, 0.9, 0.3)) }
         if let b = barge { m.append(Mover(b.node, .zero, V3(16, 22, 24))) }
         return m + (yard?.movers ?? [])
