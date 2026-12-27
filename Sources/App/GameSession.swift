@@ -18,7 +18,7 @@ struct HUDState {
     var spread: CGFloat = 10, aiming = false, scoped = false, onEnemy = false
     var alive = 0, tags = 0, scores = [0, 0], clock: Float = 0
     var soakTimer: Float = 0, shrinking = false, soaked = false, soakDistance: Float = 0
-    var place = "", prompt: String?, caption: (who: String, text: String)?, notice: String?
+    var place = "", prompt: String?, heal: String?, caption: (who: String, text: String)?, notice: String?
     var pops: [HUDPop] = [], feed: [HUDFeed] = [], markers: [HUDMarker] = []
     var hitFlash: Double = 0, hitBeacon = false, tagFlash: Double = 0
     var hurtAngles: [(id: Int, angle: Float, born: Double)] = [], sounds: [(id: Int, angle: Float, born: Double)] = []
@@ -113,7 +113,7 @@ final class GameSession: NSObject, PipelineSource {
         audio.volume = settings.volume
     }
     /// With somebody else in the match the menu opens but the game goes on.
-    func setPaused(_ p: Bool) { if online { menuOpen = p; touch.clear(); DispatchQueue.main.async { self.hud.paused = p }; return }; DispatchQueue.main.async { self.hud.paused = p }; paused = p; touch.clear(); if p { audio.listen(pos: camPos, yaw: yaw, whine: 0, others: [], soak: 0, sea: 0) } }
+    func setPaused(_ p: Bool) { if !p { padSettled = false }; if online { menuOpen = p; touch.clear(); DispatchQueue.main.async { self.hud.paused = p }; return }; DispatchQueue.main.async { self.hud.paused = p }; paused = p; touch.clear(); if p { audio.listen(pos: camPos, yaw: yaw, whine: 0, others: [], soak: 0, sea: 0) } }
     func toggleCamera() { firstPerson.toggle() }
     func fastForward(_ s: Float) { for _ in 0..<Int(s * 60) { match.step(player: Command()); if match.ended || match.player.life == .out && match.mode.isRoyale { break }; match.events.removeAll() }; yaw = match.player.yaw }
     func end() { ended = true; gyro.set(false); speech.stopSpeaking(at: .immediate); world.root.removeFromParentNode(); audio.listen(pos: .zero, yaw: 0, whine: 0, others: [], soak: 0, sea: 0) }
@@ -192,11 +192,11 @@ final class GameSession: NSObject, PipelineSource {
         computeAssist(dt)
         // Controller
         let pad = PadReader.shared.state()
-        if let p = pad {
+        if var p = pad {
+            // The button that closed a menu, or picked this match, is not a jump or a crouch
+            if !p.a && !p.b && !p.x { padSettled = true } else if !padSettled { p.a = false; p.b = false; p.x = false }
             let o = mapper.map(p, canUse: h.prompt != nil, aiming: aiming, settings: settings.look, dt: dt)
             c = o.command
-            // The A that picked this match in the menu is not the A that launches you
-            if !p.a && !p.x { padSettled = true } else if !padSettled { c.jump = false; c.interact = false }
             yaw -= o.look.x * friction; pitch += o.look.y * friction
             if simd_length(p.right) > 0.15 || simd_length(p.left) > 0.2 { yaw += assistNudge.x; pitch += assistNudge.y }
             if o.toggleCamera { toggleCamera() }
@@ -535,6 +535,9 @@ final class GameSession: NSObject, PipelineSource {
         h.soakDistance = max(0, simd_length(V2(me.pos.x, me.pos.z) - m.soak.nextCenter) - m.soak.nextRadius)
         h.place = m.map.place(at: me.pos)?.name ?? "Marlow Point"
         h.prompt = me.life == .active ? (m.mode == .callShot ? nil : m.interaction(for: me)?.label) : me.life == .aboard ? "Launch" : nil
+        // Nobody guesses that the juice box is the medkit
+        let low = me.life == .active && me.eating == nil && m.mode != .range && m.mode != .callShot
+        h.heal = low && me.vest < 60 && me.snacks.contains { $0 > 0 } ? "Eat a snack to heal" : low && me.vest < 35 ? "Find a snack to heal" : nil
         if let g = m.call { h.call = HUDCall(m); if g.phase == .plan && g.problem == nil && m.yours { h.prompt = "Call it" } }
         if now > captionUntil { h.caption = nil }; if now > noticeUntil { h.notice = nil }; if now > chronoUntil { h.chrono = nil }
         h.pops.removeAll { now - $0.born > 0.9 }; h.feed.removeAll { now - $0.born > 5.5 }; h.hurtAngles.removeAll { now - $0.born > 1.1 }; h.sounds.removeAll { now - $0.born > 0.9 }

@@ -29,7 +29,7 @@ struct PauseView: View {
     @EnvironmentObject var app: AppModel
     let session: GameSession, settings: () -> Void
     var body: some View {
-        NavScreen(initial: "resume", back: { session.setPaused(false) }) {
+        NavScreen(initial: "resume", back: { session.setPaused(false) }, start: { session.setPaused(false) }) {
             VStack(spacing: 11) {
                 Text(session.online ? "Menu" : "Paused").font(.toy(28)).foregroundStyle(Ink.navy)
                 if session.online { Text("The game is still going!").font(.label(13)).foregroundStyle(Ink.orange) }

@@ -30,7 +30,7 @@ final class NavModel: ObservableObject {
     struct Item { var frame: CGRect; var action: () -> Void; var adjust: ((Int) -> Void)? }
     @Published var focus: String?
     var items: [String: Item] = [:]
-    var back: (() -> Void)?, tabs: ((Int) -> Void)?, initial: String?
+    var back: (() -> Void)?, start: (() -> Void)?, tabs: ((Int) -> Void)?, initial: String?
     private let token = UUID()
     private static var current: UUID?
 
@@ -44,7 +44,7 @@ final class NavModel: ObservableObject {
         switch i {
         case .select: if let f = focus, let it = items[f] { it.action() } else { focus = initial ?? items.keys.sorted().first }
         case .back: back?()
-        case .start: break
+        case .start: start?()
         case .tabLeft: tabs?(-1)
         case .tabRight: tabs?(1)
         case .left, .right:
@@ -104,12 +104,12 @@ struct Press: ButtonStyle { func makeBody(configuration c: Configuration) -> som
 struct NavScreen<C: View>: View {
     @StateObject private var nav = NavModel()
     let initial: String
-    var back: (() -> Void)?
+    var back: (() -> Void)?, start: (() -> Void)?
     var tabs: ((Int) -> Void)?
     @ViewBuilder let content: () -> C
     var body: some View {
         content().environmentObject(nav)
-            .onAppear { nav.initial = initial; nav.back = back; nav.tabs = tabs; nav.activate() }
+            .onAppear { nav.initial = initial; nav.back = back; nav.start = start; nav.tabs = tabs; nav.activate() }
             .onDisappear { nav.deactivate() }
     }
 }

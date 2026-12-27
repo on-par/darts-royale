@@ -107,6 +107,11 @@ struct HUDView: View {
         if s.life == .out && mode == .brawl { Text("Back in a moment…").font(.toy(18)).foregroundStyle(.white).outlined() }
         if s.life == .gliding { Text("Look down to dive").font(.label(13)).foregroundStyle(.white).outlined() }
         if mode.isRoyale && s.soakDistance > 0 && s.life == .active && (s.shrinking || s.soakTimer < 25) { HStack(spacing: 5) { Image(systemName: "figure.run"); Text("Dry zone \(Int(s.soakDistance)) m") }.font(.toy(14)).foregroundStyle(Ink.sky).outlined() }
+        if let t = s.heal {
+            HStack(spacing: 7) {
+                Image(systemName: pad && s.snacks.contains { $0 > 0 } ? "dpad.up.filled" : "takeoutbag.and.cup.and.straw.fill").font(.system(size: 16, weight: .bold)); Text(t).font(.toy(14)).lineLimit(1)
+            }.foregroundStyle(.white).padding(.horizontal, 12).padding(.vertical, 6).background(Capsule().fill(Color(hex: 0x3A9B3F).opacity(0.92)))
+        }
         if let p = s.prompt, s.life != .aboard, mode != .callShot {
             HStack(spacing: 7) {
                 if pad { Image(systemName: PadReader.shared.glyph(\.buttonX)).font(.system(size: 18, weight: .bold)) } else { Image(systemName: "hand.tap.fill") }
@@ -117,7 +122,7 @@ struct HUDView: View {
     private func bottom(_ tall: Bool) -> some View {
         VStack(spacing: 5) {
             if s.life == .active {
-                HStack(spacing: 6) { ForEach(s.blasters.indices, id: \.self) { i in slot(i) } }
+                HStack(spacing: 6) { ForEach(s.blasters.indices, id: \.self) { i in slot(i, tall || pad) } }
                 HStack(spacing: 7) {
                     VStack(spacing: 3) { bar(s.padding, Color(hex: 0x5FB8FF), 6); bar(s.vest, s.vest < 35 ? Ink.orange : Color(hex: 0x7CF24A), 10) }.frame(width: tall ? 260 : 190)
                     Text("\(Int(s.vest.rounded(.up)))").font(.toy(17)).monospacedDigit().foregroundStyle(.white).outlined().frame(width: 38, alignment: .leading)
@@ -132,18 +137,19 @@ struct HUDView: View {
         GeometryReader { g in ZStack(alignment: .leading) { Capsule().fill(.black.opacity(0.45)); Capsule().fill(c).frame(width: max(0, g.size.width * CGFloat(v / 100))) }.overlay(Capsule().strokeBorder(.white.opacity(0.9), lineWidth: 1.2)) }.frame(height: h)
     }
     private func item(_ i: String, _ t: String) -> some View { HStack(spacing: 3) { Image(systemName: i).font(.system(size: 12, weight: .black)); Text(t).font(.toy(13)).monospacedDigit() }.foregroundStyle(.white).outlined() }
-    private func slot(_ i: Int) -> some View {
+    /// The rounds left are the biggest thing in it: you read them mid-fight. With thumbs on a phone there is less room between them.
+    private func slot(_ i: Int, _ roomy: Bool) -> some View {
         let b = s.blasters[i], on = i == s.active
         return Button { session.slotRequest = i } label: {
             HStack(spacing: 6) {
-                RoundedRectangle(cornerRadius: 2).fill(Color(hex: TierColor.hex[b.tier])).frame(width: 4, height: 26)
+                RoundedRectangle(cornerRadius: 2).fill(Color(hex: TierColor.hex[b.tier])).frame(width: 4, height: 34)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(b.name).font(.label(10)).lineLimit(1).minimumScaleFactor(0.7)
-                    HStack(spacing: 3) { Image(systemName: ammoIcons[b.family]).font(.system(size: 8, weight: .black)); Text("\(b.mag)").font(.toy(on ? 17 : 13)).foregroundStyle(b.mag == 0 ? Ink.orange : .white); Text(b.reserve > 900 ? "∞" : "\(b.reserve)").font(.label(11)).opacity(0.8)
+                    HStack(spacing: 3) { if on || roomy { Image(systemName: ammoIcons[b.family]).font(.system(size: on ? 12 : 9, weight: .black)) }; Text("\(b.mag)").font(.toy(on ? (roomy ? 28 : 25) : 17)).foregroundStyle(b.mag == 0 ? Ink.orange : .white).fixedSize(); Text(b.reserve > 900 ? "∞" : "\(b.reserve)").font(.label(on ? 14 : 11)).opacity(0.8).fixedSize()
                         ForEach(Mods.each.filter { b.mods & $0.rawValue != 0 }, id: \.rawValue) { Image(systemName: $0.symbol).font(.system(size: 7, weight: .black)).foregroundStyle(Color(hex: 0xC99BFF)) } }.monospacedDigit()
                 }
                 Spacer(minLength: 0)
-            }.foregroundStyle(.white).padding(.horizontal, 6).frame(width: on ? 118 : 92, height: 36).background(RoundedRectangle(cornerRadius: 9).fill(Ink.navy.opacity(on ? 0.82 : 0.45))).overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(on ? .white : .white.opacity(0.35), lineWidth: on ? 2 : 1))
+            }.foregroundStyle(.white).padding(.horizontal, 6).frame(width: on ? (roomy ? 156 : 126) : (roomy ? 104 : 82), height: roomy ? 50 : 45).background(RoundedRectangle(cornerRadius: 9).fill(Ink.navy.opacity(on ? 0.82 : 0.45))).overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(on ? .white : .white.opacity(0.35), lineWidth: on ? 2 : 1))
         }.buttonStyle(.plain).accessibilityLabel("\(b.name), \(b.mag) loaded, \(b.reserve) spare")
     }
 
