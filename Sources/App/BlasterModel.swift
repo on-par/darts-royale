@@ -19,7 +19,7 @@ enum TierColor {
 enum BlasterModel {
     static let defaults: [Int: Paint] = {
         let sets: [(Int, Int)] = [(0xF2A541, 0x2D6CDF), (0xE4572E, 0xF7F3EA), (0x2D6CDF, 0xFFD166), (0xC4824A, 0xF7F3EA), (0xF7F3EA, 0xE63946), (0xD65DB1, 0x24C8DB), (0x24C8DB, 0xF2A541), (0xE63946, 0xFFD166), (0x80B918, 0x7B4FA6),
-                                  (0xF28482, 0x7A4B33), (0x2A9D8F, 0xF2A541), (0xE63946, 0xF7F3EA), (0xFFD166, 0xE63946), (0x5C7CFA, 0xF7F3EA), (0x7B4FA6, 0x80B918), (0xF7F3EA, 0x2D6CDF), (0x2A9D8F, 0xFFD166), (0xE4572E, 0x24C8DB), (0x8C5E3C, 0x24C8DB), (0xFFC531, 0xE63946), (0x7B4FA6, 0xFFC531)]
+                                  (0xF28482, 0x7A4B33), (0x2A9D8F, 0xF2A541), (0xE63946, 0xF7F3EA), (0xFFD166, 0xE63946), (0x5C7CFA, 0xF7F3EA), (0x7B4FA6, 0x80B918), (0xF7F3EA, 0x2D6CDF), (0x2A9D8F, 0xFFD166), (0xE4572E, 0x24C8DB), (0x8C5E3C, 0x24C8DB), (0xFFC531, 0xE63946), (0x7B4FA6, 0xFFC531), (0x2D6CDF, 0xFF8A2B)]
         return Dictionary(uniqueKeysWithValues: sets.enumerated().map { ($0, Paint(body: $1.0, accent: $1.1)) })
     }()
     private struct Key: Hashable { var spec: Int, tier: Int, mods: Int, body: Int, accent: Int, trim: Int, pattern: Int, finish: Int }
@@ -132,6 +132,38 @@ enum BlasterModel {
             body.at(float4x4(translation: V3(-0.11, -0.05, 0.02))) { body.cylinder(.zero, r: 0.085, h: 0.17, c2, seg: 20, bevel: 0.014) }
             for i in 0..<6 { body.sphere(V3(-0.1 + Float(i) * 0.014, 0.045 + sin(Float(i) * 0.6) * 0.02, -0.03), V3(repeating: 0.03), RGB(0xFFE14D), seg: 8, rings: 5) }
             top = 0.11; tip = -0.5; back = 0.16; half = 0.062
+        case .gatling:
+            let blue = RGB(0x2D6CDF)
+            shell(0, 0, 0.03, 0.11, 0.13, 0.26, 0.026); bx(0, 0.0, 0.03, 0.116, 0.022, 0.24, c2, 0.006); body.tube(V3(0, 0, -0.115), r: 0.07, len: 0.05, t, seg: 20); grip(0.1, -0.1)
+            for i in 0..<4 { for s in [-1, 1] as [Float] { bx(s * 0.054, 0.036, -0.06 + Float(i) * 0.018, 0.008, 0.034, 0.008, dark, 0.002) } }      // motor vents
+            for z in [-0.07, 0.09] as [Float] { bx(0, 0.085, z, 0.026, 0.06, 0.022, c1, 0.006) }; body.capsule(V3(0, 0.115, -0.085), V3(0, 0.115, 0.105), 0.014, c2)      // carry handle
+            for s in [-1, 1] as [Float] { bx(s * 0.04, 0.0, 0.185, 0.018, 0.022, 0.07, c2, 0.006) }; bx(0, 0.0, 0.218, 0.098, 0.026, 0.018, c2, 0.008)      // rear handle
+            bx(0, -0.075, -0.13, 0.03, 0.022, 0.18, t, 0.006); bx(0, -0.12, -0.2, 0.032, 0.09, 0.036, t, 0.012)      // the front grip hangs from a fixed arm, clear of the barrels
+            spinAt = V3(0, 0, -0.36)
+            for i in 0..<6 {
+                let a = Float(i) * .pi / 3, x = cos(a), y = sin(a)
+                spin.tube(V3(x * 0.04, y * 0.04, 0), r: 0.017, len: 0.46, c2, seg: 10)
+                spin.tube(V3(x * 0.048, y * 0.048, -0.262), r: 0.016, len: 0.045, foam, seg: 10, hollow: 0.01)
+                spin.at(float4x4(translation: V3(0, 0, -0.19)) * float4x4(simd_quatf(angle: a + .pi / 6, axis: V3(0, 0, 1)))) { spin.box(V3(0.0735, 0, 0), V3(0.008, 0.02, 0.075), c2, bevel: 0.003) }
+            }
+            for z in [-0.06, 0.03, 0.12] as [Float] { spin.tube(V3(0, 0, z), r: 0.064, len: 0.02, t, seg: 20) }
+            spin.tube(V3(0, 0, -0.19), r: 0.075, len: 0.12, t, seg: 22); spin.tube(V3(0, 0, -0.247), r: 0.066, len: 0.012, c2, seg: 20)
+            // A bundle of spare darts on the left, tips forward
+            func dart(_ m: Mesh, _ a: V3, _ d: V3) { m.capsule(a, a + d * 0.058, 0.0095, blue, seg: 8); m.capsule(a + d * 0.056, a + d * 0.07, 0.0105, foam, seg: 8) }
+            body.tube(V3(-0.1, 0.0, 0.03), r: 0.05, len: 0.07, t, seg: 18)
+            for i in 0..<14 { let a = Float(i) * .pi / 7; dart(body, V3(-0.1 + cos(a) * 0.056, sin(a) * 0.056, 0.065), V3(0, 0, -1)) }
+            for i in 0..<7 { let a = Float(i) * .pi / 3.5; dart(body, V3(-0.1 + cos(a) * 0.03, sin(a) * 0.03, 0.045), V3(0, 0, -1)) }
+            // The belt: down, round and back up. It is the slide, so it shakes as it feeds.
+            let leg: Float = feed ? 0.15 : 0.1, bend: Float = 0.045, links = Int((leg * 2 + bend * .pi) / 0.0235)
+            for i in 0...links {
+                let u = Float(i) / Float(links) * (leg * 2 + bend * .pi)
+                var y = -0.055 - u, z = 0.03 + bend, turn: Float = 0
+                if u > leg + bend * .pi { y = -0.055 - leg + (u - leg - bend * .pi); z = 0.03 - bend; turn = .pi }
+                else if u > leg { turn = (u - leg) / bend; y = -0.055 - leg - sin(turn) * bend; z = 0.03 + cos(turn) * bend }
+                dart(slide, V3(-0.065, y, z), V3(-1, 0, 0))
+                slide.at(float4x4(translation: V3(-0.09, y, z)) * float4x4(simd_quatf(angle: -turn, axis: V3(1, 0, 0)))) { slide.box(.zero, V3(0.026, 0.02, 0.024), c2, bevel: 0.004) }
+            }
+            screws([(0.12, -0.035), (0.12, 0.04), (-0.07, -0.035)], 0.056); top = 0.125; tip = -0.64; back = 0.23; half = 0.058
         case .discPistol, .discRifle:
             let rifle = b.info.shape == .discRifle, L: Float = rifle ? 0.34 : 0.22
             shell(0, 0, -0.05 - (rifle ? 0.04 : 0), rifle ? 0.062 : 0.056, 0.07, L); grip()
@@ -154,9 +186,9 @@ enum BlasterModel {
             slide.tube(V3(0, 0.03, -0.14), r: 0.012, len: 0.36, RGB(0x4CC9F0)); slide.tube(V3(0, 0.03, -0.32), r: 0.026, len: 0.06, foam); top = 0.1; tip = -0.35; back = 0.03; half = 0.02
         }
         // Mods are visible on the blaster
-        if b.mods.contains(.barrel) && b.info.shape != .bow && b.info.shape != .minigun { body.tube(V3(0, 0.01, tip - 0.05), r: 0.03, len: 0.12, t, seg: 16, hollow: 0.02); body.tube(V3(0, 0.01, tip - 0.08), r: 0.034, len: 0.02, c2, seg: 16) }
+        if b.mods.contains(.barrel) && b.info.shape != .bow && !b.info.shape.rotary { body.tube(V3(0, 0.01, tip - 0.05), r: 0.03, len: 0.12, t, seg: 16, hollow: 0.02); body.tube(V3(0, 0.01, tip - 0.08), r: 0.034, len: 0.02, c2, seg: 16) }
         if b.mods.contains(.scope) { body.tube(V3(0, top + 0.04, -0.03), r: 0.024, len: 0.14, dark, seg: 16); body.tube(V3(0, top + 0.04, -0.1), r: 0.032, len: 0.04, t, seg: 16); body.tube(V3(0, top + 0.04, -0.121), r: 0.027, len: 0.004, RGB(0x6FE3FF), seg: 16, bevel: 0); bx(0, top + 0.012, -0.03, 0.02, 0.024, 0.06, t) }
-        else if b.info.shape != .launcher && b.info.shape != .bow { bx(0, top + 0.008, tip * 0.55, 0.008, 0.02, 0.014, foam, 0.002); bx(0, top + 0.004, 0.03, 0.026, 0.012, 0.012, t, 0.003) }
+        else if b.info.shape != .launcher && b.info.shape != .bow { bx(0, top + 0.008, b.info.shape == .gatling ? -0.075 : tip * 0.55, 0.008, 0.02, 0.014, foam, 0.002); bx(0, top + 0.004, 0.03, 0.026, 0.012, 0.012, t, 0.003) }
         if b.mods.contains(.grip) && b.info.shape != .bow { bx(0, -0.07, tip * 0.62, 0.03, 0.08, 0.034, c2, 0.012) }
         if b.mods.contains(.power) { for s in [-1, 1] as [Float] { glow.box(V3(s * (half + 0.004), 0.02, -0.12), V3(0.004, 0.014, 0.07), RGB(0x7CF5FF), bevel: 0.001) } }
         // Tier band: never hidden by a wrap
@@ -172,7 +204,7 @@ enum BlasterModel {
     /// Where foam leaves the barrel, in the model's own space. Matches the tips drawn in `make`.
     static func muzzle(_ b: Blaster) -> V3 {
         var m = bore(b)
-        if b.mods.contains(.barrel) && b.info.shape != .bow && b.info.shape != .minigun { m.z -= 0.10 }
+        if b.mods.contains(.barrel) && b.info.shape != .bow && !b.info.shape.rotary { m.z -= 0.10 }
         return m
     }
     private static func bore(_ b: Blaster) -> V3 {
@@ -186,6 +218,7 @@ enum BlasterModel {
         case .cannon: return V3(0, 0.020, -0.540)
         case .hopper: return V3(0, 0.008, -0.415)
         case .minigun: return V3(0, 0.042, -0.480)
+        case .gatling: return V3(0, 0.048, -0.645)
         case .discPistol: return V3(0, 0.024, -0.240)
         case .discRifle: return V3(0, 0.024, -0.350)
         case .launcher: return V3(0, 0.050, -0.630)
@@ -193,5 +226,5 @@ enum BlasterModel {
         }
     }
     /// How far forward the muzzle is, for effects.
-    static func length(_ s: Shape) -> Float { switch s { case .pistol, .revolver, .discPistol: return 0.25; case .long: return 0.79; case .launcher: return 0.6; default: return 0.45 } }
+    static func length(_ s: Shape) -> Float { switch s { case .pistol, .revolver, .discPistol: return 0.25; case .long: return 0.79; case .gatling: return 0.64; case .launcher: return 0.6; default: return 0.45 } }
 }

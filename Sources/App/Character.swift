@@ -262,7 +262,7 @@ final class CharacterNode {
             s.opacity = b.info.mech == .bow && b.mag == 0 ? 0.4 : 1
         }
         if let s = n.childNode(withName: "spin", recursively: false) {
-            let zAxis = b.info.shape == .minigun || b.info.shape == .revolver
+            let zAxis = b.info.shape.rotary || b.info.shape == .revolver
             let rate: Float = b.info.mech == .flywheel ? b.charge * (zAxis ? 22 : 40) : 0
             if b.info.shape == .revolver { s.simdOrientation = simd_quatf(angle: Float(b.mag) * .pi / 3 + (b.needsPrime ? clampf(b.cooldown / b.cycle, 0, 1) * .pi / 3 : 0), axis: V3(0, 0, 1)) }
             else { s.simdOrientation = s.simdOrientation * simd_quatf(angle: rate * dt, axis: zAxis ? V3(0, 0, 1) : V3(1, 0, 0)) }

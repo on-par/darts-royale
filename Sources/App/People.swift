@@ -234,7 +234,7 @@ final class Rig {
     /// Both hands on a blaster whose grip is at `at`. `away` takes the supporting hand off it: to a pouch, or to a snack.
     func hold(_ s: Shape, at: V3, _ q: simd_quatf, slide: Float, scale: Float = 1, away: (V3, Float)? = nil) {
         func on(_ p: V3) -> V3 { at + q.act(p * scale) }
-        let gz: Float = s == .minigun ? 0.10 : s == .launcher ? -0.02 : 0.02, gy: Float = s == .minigun ? -0.095 : -0.065
+        let gz: Float = s.rotary ? 0.10 : s == .launcher ? -0.02 : 0.02, gy: Float = s.rotary ? -0.095 : -0.065
         hand(1, at: on(V3(0, gy, gz + 0.012)), fingers: q.act(V3(-0.10, -0.30, -1)), palm: q.act(V3(-1, 0, 0.05)), elbow: V3(0.55, -1, 0.35))
         var p: V3, f = q.act(V3(0.62, 0.10, -0.78)), pl = q.act(V3(0.12, 1, 0.05)), el = V3(-0.45, -1, 0.1)
         switch s {
@@ -247,6 +247,7 @@ final class Rig {
         case .cannon: p = on(V3(0, -0.108, -0.29 + slide))
         case .hopper: p = on(V3(0, -0.040, -0.27))
         case .minigun: p = on(V3(0, -0.075, -0.11))
+        case .gatling: p = on(V3(0, -0.135, -0.2)); f = q.act(V3(0.30, -0.25, -1)); pl = q.act(V3(1, 0, 0.3))
         case .discRifle: p = on(V3(0, -0.040, -0.22))
         case .launcher: p = on(V3(0, -0.09, -0.21)); f = q.act(V3(0.30, -0.25, -1)); pl = q.act(V3(1, 0, 0.3))
         }
