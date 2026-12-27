@@ -64,6 +64,8 @@ wrangler pages dev dist                                                     # tr
 wrangler pages deploy dist --project-name darts-royale --branch main        # publish it (Cloudflare Pages, free plan)
 ```
 
+**You rarely need that last line.** GitHub builds every pull request, and puts `main` live when it changes ([`web.yml`](.github/workflows/web.yml)). It takes the people and sounds from the live site, so if you repack those, publish by hand first, then commit `web/assets.sha256`.
+
 The top of `web/build.sh` lists the one-time setup. Add `?fps` to the address to see the frame rate. A shared file in `Sources/App` that needs a new SceneKit or UIKit feature needs it added to `web/Sources` too.
 
 ## The battle royale event in brief
