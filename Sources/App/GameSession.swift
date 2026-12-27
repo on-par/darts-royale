@@ -365,7 +365,7 @@ final class GameSession: NSObject, PipelineSource {
         // A launcher rides on the shoulder. Brought to the eye like the others, its tube would fill the screen.
         let shoulder = b.info.shape == .launcher
         let rest = V3(0.03 + sin(bob) * 0.012 * sp * m, -0.13 + abs(cos(bob)) * 0.012 * sp * m - away * 0.6, -0.08) + (shoulder ? V3(0.05, -0.07, -0.26) : .zero)
-        let ads = shoulder ? V3(0.03, -0.17 - away * 0.6, -0.3) : V3(-0.19, -0.05 - (b.mods.contains(.scope) ? 0.05 : 0.02) - away * 0.6, 0.04)
+        let ads = shoulder ? V3(0.03, -0.17 - away * 0.6, -0.3) : V3(-0.19, -0.05 - (b.mods.contains(.scope) ? 0.05 : 0.02) - (b.info.shape == .gatling ? 0.08 : 0) - away * 0.6, 0.04)      // look over the gatling's carry handle, not into it
         viewmodel.simdPosition = simd_mix(viewmodel.simdPosition, simd_mix(rest, ads, V3(repeating: aimT)) + V3(0, 0, kick * 0.05), V3(repeating: min(1, dt * 18)))
         viewmodel.simdOrientation = simd_quatf(angle: kick * 0.05 - away * 0.9, axis: V3(1, 0, 0)) * simd_quatf(angle: me.sprinting ? 0.4 : 0, axis: V3(0, 1, 0))
         CharacterNode.animate(vmNode, b, dt)

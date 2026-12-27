@@ -26,7 +26,10 @@ enum Mechanism: Int { case springer, flywheel, airTank, bow
 }
 
 /// Drives the procedural model.
-enum Shape: Int { case pistol, revolver, rifle, long, drum, wide, cannon, hopper, minigun, discPistol, discRifle, launcher, bow }
+enum Shape: Int { case pistol, revolver, rifle, long, drum, wide, cannon, hopper, minigun, discPistol, discRifle, launcher, bow, gatling
+    /// Barrels that turn as a bundle: held low, and the bundle spins about the bore.
+    var rotary: Bool { self == .minigun || self == .gatling }
+}
 
 struct BlasterSpec {
     var id: Int
@@ -77,6 +80,8 @@ enum Arsenal {
             // Grails
             BlasterSpec(id: 0, key: "firework", name: "The Founder's Firework", blurb: "Every dart becomes three. Nobody knows how.", family: .dart, mech: .springer, shape: .rifle, damage: 34, mag: 10, cycle: 0.4, reload: 1.9, spread: 0.2, speed: 1.35, noise: 30, zoom: 1.6, weight: 0, splits: true),
             BlasterSpec(id: 0, key: "superball", name: "Superball '06", blurb: "Five bounces. Do the geometry.", family: .ball, mech: .flywheel, shape: .hopper, damage: 19, mag: 40, cycle: 0.11, auto: true, reload: 1.5, charge: 0.15, spread: 0.9, speed: 1.1, noise: 42, weight: 0, bounceBonus: 3),
+            // Later arrivals go last: saves and loadouts remember a blaster by its place in this list.
+            BlasterSpec(id: 0, key: "corkscrew", name: "Corkscrew", blurb: "Six barrels, seventy-two darts, one long belt. Hold on to your hat.", family: .dart, mech: .flywheel, shape: .gatling, damage: 12, mag: 72, cycle: 0.075, auto: true, reload: 4.0, charge: 1.1, spread: 2.4, noise: 60, weight: 2),
         ]
         for i in a.indices { a[i].id = i }
         return a

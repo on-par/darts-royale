@@ -101,7 +101,7 @@ extension Match {
         }
         var speed: Float = c.crouching ? 2.6 : c.aiming ? 3.1 : c.sprinting ? 7.3 : 4.9
         if busy { speed *= 0.8 }
-        if c.blaster.info.shape == .minigun || c.blaster.info.shape == .drum { speed *= 0.92 }
+        if c.blaster.info.shape.rotary || c.blaster.info.shape == .drum { speed *= 0.92 }
         let ground = groundY(c.pos, maxY: c.pos.y + Match.step)
         if ground.surface == .water && c.pos.y < -0.6 { speed *= 0.6 }
         wish *= speed

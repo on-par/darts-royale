@@ -42,6 +42,7 @@ Ammo is shared within a family. Projectiles that land can be picked up again (se
 - **Flywheel pistol** — semi-auto, small magazine.
 - **Flywheel carbine** — full-auto, box magazine. The all-rounder.
 - **Flywheel drum blaster** — large drum, long rev, heavy. Suppression.
+- **Dart gatling** — six turning barrels fed from a hanging belt. Seventy-two darts, the longest wind-up of any dart blaster, and everyone hears it.
 - **Hammer-action shot blaster** — fires three darts in a spread.
 
 ### Jumbo dart blasters
