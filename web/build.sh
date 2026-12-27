@@ -13,7 +13,7 @@ SWIFT="${SWIFT:-/opt/homebrew/opt/swift}"
 SDK=$(ls -d "$OUT"/sdk/*_wasm.artifactbundle/*/wasm32-unknown-wasip1 | tail -1)
 B="$OUT/build"; DIST="$OUT/dist"; mkdir -p "$B/stubs" "$DIST"
 WASM=(-target wasm32-unknown-wasip1 -sdk "$SDK/WASI.sdk" -resource-dir "$SDK/swift.xctoolchain/usr/lib/swift_static" -static-stdlib)
-SWIFTC=$(ls -d "$SWIFT"/Swift-*.xctoolchain/usr/bin/swiftc)     # this one has a WebAssembly linker beside it
+SWIFTC="${SWIFTC:-$(ls -d "$SWIFT"/Swift-*.xctoolchain/usr/bin/swiftc)}"     # this one has a WebAssembly linker beside it
 # clang looks for its runtime under a different name than the SDK uses
 mkdir -p "$B/clang/lib/wasm32-unknown-wasip1"; ln -sf "$SDK/swift.xctoolchain/usr/lib/swift_static/clang/lib/wasip1/libclang_rt.builtins-wasm32.a" "$B/clang/lib/wasm32-unknown-wasip1/libclang_rt.builtins.a"
 export TMPDIR="$B"
@@ -41,7 +41,11 @@ if [ -z "${DEBUG:-}" ]; then wasm-opt -O3 --strip-debug --enable-bulk-memory --e
 else cp "$B/game.wasm" "$DIST/game.wasm"; fi
 fi
 
-if [ "${1:-}" = assets ]; then node web/tools/pack.mjs "$T7/assets/bundle" "$DIST" "$B"; fi
+if [ "${1:-}" = assets ]; then
+  node web/tools/pack.mjs "$T7/assets/bundle" "$DIST" "$B"
+  # GitHub takes these files from the live site and checks them against this list. See README.
+  (cd "$DIST" && find people sounds.flac sounds.json music.mp3 -type f | LC_ALL=C sort | xargs shasum -a 256) > web/assets.sha256
+fi
 rsync -a web/site/ "$DIST/"
 # Clients cache by content: the page names every file with its hash.
 node web/tools/stamp.mjs "$DIST"
