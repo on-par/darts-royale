@@ -259,23 +259,6 @@ struct HowToView: View {
     }
 }
 
-struct ResultInfo { var title: String, subtitle: String, won: Bool, stats: [(String, String)], reward: Profile.Reward
-    var best: String?, bots = true
-    init(_ m: Match) {
-        let s = (m.mode.isRoyale ? m.player : m.owner).stats, p = m.player.placement
-        if let g = m.call {
-            won = m.winner == m.seat; title = m.winner.map { g.seats[$0].name + " wins!" } ?? "Shared trophy"; subtitle = g.seats.map { $0.name + "  " + ($0.letters == 0 ? "clean" : String(g.rules.word.prefix($0.letters))) }.joined(separator: "   ·   ")
-            let good = g.history.filter(\.made), hard = good.max { $0.route.steps.count < $1.route.steps.count }
-            stats = g.seats.map { ($0.name, "\($0.made)/\($0.tries)") } + [("Shots called", "\(g.history.filter { !$0.matching }.count)")]
-            best = hard.map { "Shot of the day: " + $0.text }; bots = g.seats.contains(where: \.bot)
-            reward = Profile.shared.award(m); return
-        }
-        if m.mode == .brawl { let t = m.owner.team; won = m.winner == t; title = m.winner == nil ? "Dead heat" : won ? "Brawl won!" : m.config.online ? "\(m.contenders[1 - t].name) wins!" : "Good game"; subtitle = "\(m.scores[t]) – \(m.scores[1 - t])"; bots = !m.config.online }
-        else { won = p == 1; title = won ? "Last one dry!" : "Tagged out"; subtitle = "Placed #\(p) of \(m.mode == .royaleSquads ? "6 squads" : "\(m.contenders.count)")" }
-        stats = [("Tags", "\(s.tags)"), ("Assists", "\(s.assists)"), ("Points dealt", "\(Int(s.damage))"), ("Accuracy", s.shots > 0 ? "\(min(100, s.hits * 100 / s.shots))%" : "–"), ("Beacon hits", "\(s.beaconHits)"), ("Longest tag", s.longest > 0 ? "\(Int(s.longest)) m" : "–"), ("Bank shots", "\(s.bankTags)"), ("Foam scavenged", "\(s.scavenged)")]
-        reward = Profile.shared.award(m)
-    }
-}
 struct ResultsView: View {
     @EnvironmentObject var app: AppModel
     @ObservedObject var link: Link

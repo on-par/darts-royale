@@ -4,7 +4,9 @@
 
 **Start with [14 — The Marlow Point Games](docs/14-games-and-events.md).** It describes the current direction, the five events and the full rules of the first one, **Call Your Shot**. Documents 00 to 13 were written when the battle royale was the whole game. Where they disagree with 14, 14 wins.
 
-**There is now a playable iOS prototype**, against bots or against someone on another iPhone or iPad in the room, for touch or any Bluetooth game controller. The planning documents describe the much larger multiplayer game it could become.
+**Play it in a browser: [darts-royale.pages.dev](https://darts-royale.pages.dev/)** — mouse and keyboard, touch, or a controller, against bots.
+
+**There is also a playable iOS prototype**, against bots or against someone on another iPhone or iPad in the room, for touch or any Bluetooth game controller. The planning documents describe the much larger multiplayer game it could become.
 
 ## Play it
 
@@ -33,7 +35,7 @@ Build products, simulators and captures live on the T7 in `DartsT7.sparsebundle`
 
 **In it:** two-device play, Call Your Shot (trick shots against bots, or pass one device between up to four people), Mini Royale solo (24 Contenders) and squads (six teams of four, with revives), 6v6 Brawl, the firing range with lessons and a timed drill, 21 blasters, mods, gadgets, the Soak, a locker, levels and three bot difficulties.
 
-**Not in it:** play over the internet, accounts, a store, sixty-player matches, or the browser version. The prototype uses Swift and SceneKit, not the Unreal Engine 5 that the plan recommends, and the world and blasters are generated in code.
+**Not in it:** play over the internet, accounts, a store, or sixty-player matches. The prototype uses Swift and SceneKit, not the Unreal Engine 5 that the plan recommends, and the world and blasters are generated in code.
 
 **People and sounds** are built by scripts and stored on the T7 in `assets/bundle`, because they are too big for the repo. Building the app needs both folders.
 
@@ -42,6 +44,25 @@ Build products, simulators and captures live on the T7 in `DartsT7.sparsebundle`
 - `tools/fetch-sounds.sh` downloads candidate CC0 recordings. It has not been run yet.
 
 `Sources/Core` is the deterministic game simulation. `Sources/App` draws it, plays it and reads input.
+
+## The browser version
+
+`web/` compiles the same Swift, both `Sources/Core` and most of `Sources/App`, to WebAssembly. Only the edges are new.
+
+- `web/Sources` stands in for the parts of simd, SceneKit and UIKit that the game uses, and lists what to draw each frame. `Game.swift` is what the page calls.
+- `web/site` is the page: a WebGL 2 renderer with the sky, surfaces and tone curve ported from Metal (`forge.js`, `gl.js`), plus the HUD, menus, sound and input.
+- It leaves out Play together, gyro aiming, motion blur and the closest character detail level.
+
+```sh
+./web/build.sh          # the game and the page, into /Volumes/UnrealT7/darts-web/dist (DARTS_WEB changes this)
+./web/build.sh page     # only the page, when no Swift has changed
+./web/build.sh assets   # also repack people and sounds from the T7
+cd /Volumes/UnrealT7/darts-web
+wrangler pages dev dist                                                     # try it
+wrangler pages deploy dist --project-name darts-royale --branch main        # publish it (Cloudflare Pages, free plan)
+```
+
+The top of `web/build.sh` lists the one-time setup. Add `?fps` to the address to see the frame rate. A shared file in `Sources/App` that needs a new SceneKit or UIKit feature needs it added to `web/Sources` too.
 
 ## The battle royale event in brief
 
@@ -90,7 +111,7 @@ Suggested reading order for a first pass: 14, then 00, 01, 05, 11, 12.
 | Concept documentation | Draft v0.1 |
 | Name | Working title; needs trademark clearance |
 | Engine | Unreal recommended for the full game; the prototype is native SceneKit |
-| Code | iOS prototype with bots and local two-player (Swift, SceneKit) |
+| Code | iOS prototype with bots and local two-player (Swift, SceneKit); the same game against bots in a browser (WebAssembly, WebGL 2) |
 | Next milestone | Decide whether Call Your Shot is fun on a real device, then build the next event |
 
 ## Important notes
