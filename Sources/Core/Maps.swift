@@ -444,7 +444,7 @@ enum Maps {
         b.block(47, 3.92, -65, 38.5, 0.25, 14.5, RGB(0xA8A297), .concrete, surface: .stone)
         b.block(47, 4.17, -58, 12, 1.4, 0.4, c, .brick, surface: .stone); b.block(47, 4.5, -57.75, 9, 0.7, 0.1, RGB(0xFFF1C9), .plain, .glow, solid: false)
         b.ramp(V3(66.2, 0, -72), V3(67.9, 4.17, -64.8), axis: 3, RGB(0x8E8A84), .concrete, stairs: true, surface: .stone)
-        b.block(66.6, 3.92, -73, 2.6, 0.25, 2, RGB(0x8E8A84), .concrete, surface: .stone)
+        b.block(66.6, 3.90, -73, 2.6, 0.25, 2, RGB(0x8E8A84), .concrete, surface: .stone)
         for x in [34, 47, 60] as [Float] { b.loot(x, 0.12, -69, 1); b.loot(x + 3, 0.12, -62) }
         b.loot(47, 4.17, -66, 2, indoor: false)
         m.chests += [V3(47, 0.12, -69.6)]

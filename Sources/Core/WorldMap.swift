@@ -126,11 +126,12 @@ final class MapBuilder {
             piece(u, l, 0, h, c, p, thick: t, solid: true)
             piece(l, r, 0, o.y0, c, p, thick: t, solid: true)
             piece(l, r, o.y1, h, c, p, thick: t, solid: true)
-            let tt = t + 0.1, f: Float = 0.11
-            piece(l - f, l, max(0, o.y0 - f), o.y1 + f, trim, .plain, thick: tt, solid: false)
-            piece(r, r + f, max(0, o.y0 - f), o.y1 + f, trim, .plain, thick: tt, solid: false)
-            piece(l - f, r + f, o.y1, o.y1 + f, trim, .plain, thick: tt, solid: false)
-            if o.y0 > 0 { piece(l - f, r + f, o.y0 - f, o.y0, trim, .plain, thick: tt + 0.12, solid: false) }
+            // The trim stands a little proud of the opening on every side. Flush with the wall's cut ends, the two colours would share a plane and flicker.
+            let tt = t + 0.1, f: Float = 0.11, lip: Float = 0.02
+            piece(l - f, l + lip, o.y0, o.y1 - lip, trim, .plain, thick: tt, solid: false)
+            piece(r - lip, r + f, o.y0, o.y1 - lip, trim, .plain, thick: tt, solid: false)
+            piece(l - f, r + f, o.y1 - lip, o.y1 + f, trim, .plain, thick: tt, solid: false)
+            if o.y0 > 0 { piece(l - f, r + f, o.y0 - f, o.y0 + lip, trim, .plain, thick: tt + 0.12, solid: false) }
             u = r
         }
         piece(u, b, 0, h, c, p, thick: t, solid: true)
@@ -151,6 +152,12 @@ final class MapBuilder {
                 default: b.z = hi.z - (hi.z - lo.z) * f0
                 }
                 a.y = max(lo.y, top - 0.6)
+                // Steps overlap, in two shades. Every other one is a touch smaller, so their sides never share a plane and flicker.
+                if i % 2 == 1 {
+                    a.y += 0.015
+                    if axis < 2 { a.z += 0.015; b.z -= 0.015 } else { a.x += 0.015; b.x -= 0.015 }
+                    switch axis { case 0: b.x -= 0.015; case 1: a.x += 0.015; case 2: b.z -= 0.015; default: a.z += 0.015 }
+                }
                 m.prims.append(Prim(kind: .box, pos: (a + b) / 2, size: b - a, color: i % 2 == 0 ? c : c.scaled(0.93), pattern: p, bevel: 0.02))
             }
         } else {
@@ -194,7 +201,7 @@ final class MapBuilder {
         block(x + w * 0.3, fy + h + 0.6, z - 1.4, 0.9, 3.0, 0.9, RGB(0xA6553F), .brick, surface: .stone)
         // Porch
         let pz = doorSouth ? z1 + 1.1 : z0 - 1.1, s: Float = doorSouth ? 1 : -1
-        block(x, y - 0.3, pz, 5, 0.42, 2.2, RGB(0xC9B28E), .planks)
+        block(x, y - 0.32, pz, 5, 0.42, 2.2, RGB(0xC9B28E), .planks)      // a hair below the floor it runs into
         for sx in [-2.3, 2.3] as [Float] { post(x + sx, fy, pz + s * 0.9, r: 0.09, h: 2.6, white) }
         block(x, fy + 2.6, pz, 5.4, 0.16, 2.5, roof, .shingle)
         // Furniture
@@ -238,7 +245,7 @@ final class MapBuilder {
             // Exterior stairs up the back to the roof
             let len: Float = 7, sw: Float = 1.7, zz = zb - face * (sw / 2 + 0.12)
             ramp(V3(x1 - 1 - len, y - 0.2, zz - sw / 2), V3(x1 - 1, y + h + 0.25, zz + sw / 2), axis: 0, RGB(0x8E8A84), .concrete, stairs: true, surface: .stone)
-            block(x1 - 0.2, y + h, zz, 1.7, 0.25, sw, RGB(0x8E8A84), .concrete, surface: .stone)
+            block(x1 - 0.2, y + h - 0.02, zz, 1.7, 0.25, sw, RGB(0x8E8A84), .concrete, surface: .stone)
             loot(x, y + h + 0.25, z, 2, indoor: false)
         }
     }
@@ -301,7 +308,7 @@ final class MapBuilder {
         let w = alongX ? L : W, d = alongX ? W : L
         if open {
             let t: Float = 0.14
-            block(x, y, z, w, 0.12, d, c.scaled(0.7), .planks, surface: .metal)
+            block(x, y, z, alongX ? w - 0.02 : w - 0.04, 0.12, alongX ? d - 0.04 : d - 0.02, c.scaled(0.7), .planks, surface: .metal)      // just inside the walls, or the two flicker
             block(x, y + H - t, z, w, t, d, c, .corrugated, .gloss, surface: .metal)
             if alongX { for s in [-1, 1] as [Float] { block(x, y, z + s * (W / 2 - t / 2), L, H, t, c, .corrugated, .gloss, surface: .metal) } }
             else { for s in [-1, 1] as [Float] { block(x + s * (W / 2 - t / 2), y, z, t, H, L, c, .corrugated, .gloss, surface: .metal) } }
