@@ -83,7 +83,7 @@ enum Game {
             j.put("spread", Float(s.spread)); j.put("aiming", s.aiming); j.put("scoped", s.scoped); j.put("onEnemy", s.onEnemy)
             j.put("alive", s.alive); j.put("tags", s.tags); j.raw("scores", "[\(s.scores[0]),\(s.scores[1])]"); j.put("clock", s.clock)
             j.put("soakTimer", s.soakTimer); j.put("shrinking", s.shrinking); j.put("soaked", s.soaked); j.put("soakDistance", s.soakDistance)
-            j.put("place", s.place); j.put("prompt", s.prompt); j.put("who", s.caption?.who); j.put("caption", s.caption?.text); j.put("notice", s.notice)
+            j.put("place", s.place); j.put("prompt", s.prompt); j.put("heal", s.heal); j.put("who", s.caption?.who); j.put("caption", s.caption?.text); j.put("notice", s.notice)
             j.list("pops", s.pops) { p in JSON.object { $0.put("text", p.text); $0.put("color", p.color); $0.put("big", p.big); $0.put("age", age(p.born)) } }
             j.list("feed", s.feed) { f in JSON.object { $0.put("id", f.id); $0.put("a", f.a); $0.put("b", f.b); $0.put("icon", f.icon); $0.put("mine", f.mine) } }
             j.list("markers", s.markers) { k in JSON.object { $0.put("id", k.id); $0.put("x", Float(k.point.x)); $0.put("y", Float(k.point.y)); $0.put("text", k.text); $0.put("symbol", k.symbol); $0.put("color", k.color) } }

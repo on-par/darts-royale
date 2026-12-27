@@ -31,6 +31,8 @@ Build products, simulators and captures live on the T7 in `DartsT7.sparsebundle`
 | Sprint, foam noodle | L3, R3 | Push past the stick's edge, noodle button |
 | Camera, pause | D-pad down, Menu | Top buttons |
 
+Snacks are how you heal: eating one refills your vest. They lie around town and in toy chests.
+
 **Play together:** open **Play together** on two devices on the same Wi-Fi (or just near each other with Wi-Fi on), tap the other player, and pick a 1v1 Brawl or Call Your Shot. Both devices need the same build. There is no server; [08](docs/08-networking-and-backend.md) explains how it works.
 
 **In it:** two-device play, Call Your Shot (trick shots against bots, or pass one device between up to four people), Mini Royale solo (24 Contenders) and squads (six teams of four, with revives), 6v6 Brawl, the firing range with lessons and a timed drill, 21 blasters, mods, gadgets, the Soak, a locker, levels and three bot difficulties.

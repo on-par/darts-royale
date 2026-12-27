@@ -6,7 +6,11 @@ import Combine
 @main
 struct DartsRoyaleApp: App {
     @UIApplicationDelegateAdaptor(Delegate.self) var delegate
-    var body: some Scene { WindowGroup { RootView().statusBarHidden().persistentSystemOverlays(.hidden).preferredColorScheme(.light) } }
+    var body: some Scene { WindowGroup { RootView().readsControllers().statusBarHidden().persistentSystemOverlays(.hidden).preferredColorScheme(.light) } }
+}
+extension View {
+    /// The menus read the controller themselves, so iOS must not turn its buttons into interface events on the way.
+    @ViewBuilder func readsControllers() -> some View { if #available(iOS 18, *) { handlesGameControllerEvents(matching: .gamepad) } else { self } }
 }
 final class Delegate: NSObject, UIApplicationDelegate {
     func application(_ a: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {

@@ -9,7 +9,7 @@ struct HomeView: View {
     private var compact: Bool { vertical == .compact }
     var body: some View {
         let d = profile.data, lv = Profile.level(d.xp)
-        NavScreen(initial: "call") {
+        NavScreen(initial: "range") {
             GeometryReader { g in
                 let tall = g.size.height > 500
                 VStack(alignment: .leading, spacing: tall ? 18 : 9) {
@@ -25,18 +25,18 @@ struct HomeView: View {
                     }
                     Spacer(minLength: 0)
                     VStack(alignment: .leading, spacing: tall ? 14 : 8) {
-                        card("call", "Call Your Shot", "Trick shots off the pier. Make it, then dare them to match it", "scope", Color(hex: 0xD6336C)) { app.screen = .callSetup }
+                        HStack(spacing: 10) {
+                            card("range", "Firing Range", d.bestDrill > 0 ? "Practise anything. Best drill \(d.bestDrill)" : "New here? Learn every blaster", "target", Color(hex: 0x2D6CDF), big: true) { app.play(.range) }
+                            card("call", "Call Your Shot", "Trick shots. Make it, then dare them to match it", "scope", Color(hex: 0xD6336C), big: true) { app.screen = .callSetup }
+                        }
                         HStack(spacing: 10) {
                             card("solo", "Mini Royale", "Solo · 24 Contenders", "crown.fill", Ink.orange) { app.play(.royaleSolo) }
                             card("squads", "Squads", "Six teams of four", "person.3.fill", Color(hex: 0x7B4FA6)) { app.play(.royaleSquads) }
                         }
-                        HStack(spacing: 10) {
-                            card("brawl", "Brawl", "6v6 · " + Match.arenas[arena].name, "figure.run", Ink.teal) { app.play(.brawl, arena: arena) }
-                                .overlay(alignment: .topTrailing) {
-                                    Button { arena = (arena + 1) % 4 } label: { Image(systemName: "map.fill").font(.system(size: 13, weight: .black)).foregroundStyle(Ink.navy).frame(width: 44, height: 40) }.nav("arena", radius: 12) { arena = (arena + 1) % 4 }.accessibilityLabel("Change arena")
-                                }
-                            card("range", "Firing Range", d.bestDrill > 0 ? "Best drill \(d.bestDrill)" : "Start here", "target", Color(hex: 0x2D6CDF)) { app.play(.range) }
-                        }
+                        card("brawl", "Brawl", "6v6 · " + Match.arenas[arena].name, "figure.run", Ink.teal) { app.play(.brawl, arena: arena) }
+                            .overlay(alignment: .topTrailing) {
+                                Button { arena = (arena + 1) % 4 } label: { Image(systemName: "map.fill").font(.system(size: 13, weight: .black)).foregroundStyle(Ink.navy).frame(width: 44, height: 40) }.nav("arena", radius: 12) { arena = (arena + 1) % 4 }.accessibilityLabel("Change arena")
+                            }
                     }.frame(maxWidth: min(g.size.width * 0.62, 560))
                     HStack(spacing: 10) {
                         ToyButton(id: "versus", title: "Play together", symbol: "person.2.wave.2.fill", color: Color(hex: 0x3A9B3F), size: 15) { app.screen = .versus }
@@ -50,14 +50,14 @@ struct HomeView: View {
             }
         }
     }
-    private func card(_ id: String, _ t: String, _ s: String, _ sym: String, _ c: Color, _ go: @escaping () -> Void) -> some View {
+    private func card(_ id: String, _ t: String, _ s: String, _ sym: String, _ c: Color, big: Bool = false, _ go: @escaping () -> Void) -> some View {
         let act = { AudioEngine.shared.play(.snap, 0.6); go() }
         return Button(action: act) {
             HStack(spacing: 11) {
                 Image(systemName: sym).font(.system(size: 22, weight: .black)).foregroundStyle(c).frame(width: compact ? 36 : 42, height: compact ? 36 : 42).background(Circle().fill(.white))
-                VStack(alignment: .leading, spacing: 1) { Text(t).font(.toy(19)).lineLimit(1).minimumScaleFactor(0.7); Text(s).font(.label(12)).opacity(0.92).lineLimit(1).minimumScaleFactor(0.7) }
+                VStack(alignment: .leading, spacing: 1) { Text(t).font(.toy(big && !compact ? 22 : 19)).lineLimit(1).minimumScaleFactor(0.7); Text(s).font(.label(12)).opacity(0.92).multilineTextAlignment(.leading).lineLimit(big ? 2 : 1).minimumScaleFactor(0.7) }
                 Spacer(minLength: id == "brawl" ? 26 : 0)
-            }.foregroundStyle(.white).padding(compact ? 8 : 12).frame(maxWidth: .infinity, minHeight: compact ? 54 : 66).dieCut(c, radius: 18, edge: 4)
+            }.foregroundStyle(.white).padding(compact ? 8 : 12).frame(maxWidth: .infinity, minHeight: big ? (compact ? 70 : 96) : compact ? 54 : 66).dieCut(c, radius: 18, edge: 4)
         }.buttonStyle(Press()).nav(id, radius: 18, act)
     }
 }
@@ -80,7 +80,7 @@ struct LockerView: View {
     @State private var tab = 0
     var body: some View {
         NavScreen(initial: "tab0", back: { app.screen = .home }, tabs: { show((tab + $0 + 4) % 4) }) {
-            HStack {
+            ScrollViewReader { sv in HStack {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
                         ToyButton(id: "back", title: "Back", symbol: "chevron.left", color: Ink.cream, ink: Ink.navy, size: 14) { app.screen = .home }
@@ -91,7 +91,7 @@ struct LockerView: View {
                     }.dieCut(Ink.cream, radius: 20, edge: 4)
                 }.frame(maxWidth: 440)
                 Spacer(minLength: 0)
-            }.padding(.horizontal, 16).padding(.vertical, 12)
+            }.padding(.horizontal, 16).padding(.vertical, 12).modifier(FollowFocus(sv: sv)) }
         }.onAppear { show(DebugLaunch.value("tab").flatMap(Int.init) ?? 0) }
     }
     private func show(_ i: Int) { tab = i; app.portrait = i == 0 }
@@ -175,7 +175,7 @@ struct SettingsView: View {
             ScrollViewReader { sv in
                 VStack(spacing: 10) {
                     HStack { Text("Settings").font(.toy(26)).foregroundStyle(.white).outlined(); Spacer(); ToyButton(id: "done", title: "Done", symbol: "checkmark", size: 15, action: close) }
-                    ScrollView(showsIndicators: false) {
+                    ScrollView {
                         VStack(alignment: .leading, spacing: 4) {
                             head("Match")
                             pick("diff", "Opponents", Difficulty.allCases.map(\.name), \.difficulty.index)
@@ -228,9 +228,9 @@ struct HowToView: View {
     let close: () -> Void
     var body: some View {
         NavScreen(initial: "done", back: close) {
-            VStack(spacing: 10) {
+            ScrollViewReader { sv in VStack(spacing: 10) {
                 HStack { Text("Controls").font(.toy(26)).foregroundStyle(.white).outlined(); Spacer(); ToyButton(id: "done", title: "Done", symbol: "checkmark", size: 15, action: close) }
-                ScrollView(showsIndicators: false) {
+                ScrollView {
                     HStack(alignment: .top, spacing: 24) {
                         VStack(alignment: .leading, spacing: 9) {
                             Text("Touch").font(.toy(17)).foregroundStyle(Ink.orange)
@@ -240,6 +240,7 @@ struct HowToView: View {
                             line("arrow.down.to.line", "Crouch while sprinting to slide")
                             line("bolt.fill", "Tap Fire again mid-prime for a snap prime")
                             line("tornado", "Strafe while firing discs to bend them")
+                            line("takeoutbag.and.cup.and.straw.fill", "Hurt? Eat a snack to refill your vest. Find them around town and in toy chests")
                         }
                         VStack(alignment: .leading, spacing: 9) {
                             Text(pad.name ?? "Bluetooth controller").font(.toy(17)).foregroundStyle(Ink.orange)
@@ -250,10 +251,10 @@ struct HowToView: View {
                         }
                     }.foregroundStyle(Ink.navy).padding(18).frame(maxWidth: .infinity, alignment: .leading)
                 }.dieCut(Ink.cream, radius: 20, edge: 4)
-            }.padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: 820).frame(maxWidth: .infinity)
+            }.padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: 820).frame(maxWidth: .infinity).modifier(FollowFocus(sv: sv)) }
         }
     }
-    private func line(_ s: String, _ t: String) -> some View { HStack(alignment: .firstTextBaseline, spacing: 10) { Image(systemName: s).font(.system(size: 14, weight: .black)).foregroundStyle(Ink.teal).frame(width: 22); Text(t).font(.label(13)) } }
+    private func line(_ s: String, _ t: String) -> some View { HStack(alignment: .firstTextBaseline, spacing: 10) { Image(systemName: s).font(.system(size: 14, weight: .black)).foregroundStyle(Ink.teal).frame(width: 22); Text(t).font(.label(13)) }.nav(s, radius: 8) {} }      // nothing to press, but a controller scrolls by moving through them
     private func key(_ a: String, _ b: String, _ c: String, _ d: String) -> some View {
         HStack { ForEach([(a, b), (c, d)], id: \.1) { k in HStack(spacing: 7) { Image(systemName: UIImage(systemName: k.0) == nil ? "circle" : k.0).font(.system(size: 19, weight: .bold)).foregroundStyle(Ink.teal).frame(width: 28); Text(k.1).font(.label(13)) }.frame(maxWidth: .infinity, alignment: .leading) } }
     }
