@@ -51,7 +51,7 @@ enum Arsenal {
     static let all: [BlasterSpec] = {
         var a: [BlasterSpec] = [
             // Darts
-            BlasterSpec(id: 0, key: "popper", name: "Pocket Popper", blurb: "Everyone's fallback. One spring, no fuss.", family: .dart, mech: .springer, shape: .pistol, damage: 17, mag: 8, cycle: 0.34, reload: 1.3, spread: 0.9, noise: 22, weight: 3),
+            BlasterSpec(id: 0, key: "popper", name: "Pocket Popper", blurb: "Everyone's fallback. One spring, no fuss.", family: .dart, mech: .springer, shape: .pistol, damage: 22, mag: 10, cycle: 0.34, reload: 1.2, spread: 0.7, noise: 22, weight: 3),
             BlasterSpec(id: 0, key: "ferris", name: "Ferris Six", blurb: "Six-dart cylinder that turns like the big wheel.", family: .dart, mech: .springer, shape: .revolver, damage: 27, mag: 6, cycle: 0.46, reload: 1.9, spread: 0.6, speed: 1.08, noise: 26, weight: 7),
             BlasterSpec(id: 0, key: "pump", name: "Boardwalk Pump", blurb: "Quickest springer in town once you learn the snap.", family: .dart, mech: .springer, shape: .rifle, damage: 34, mag: 8, cycle: 0.62, reload: 2.3, spread: 0.5, speed: 1.15, noise: 26, weight: 8),
             BlasterSpec(id: 0, key: "lever", name: "Longhorn Lever", blurb: "Clack, thwap, clack, thwap.", family: .dart, mech: .springer, shape: .rifle, damage: 40, mag: 7, cycle: 0.78, reload: 2.4, spread: 0.3, speed: 1.28, noise: 28, zoom: 1.6, weight: 7),
@@ -157,7 +157,8 @@ struct Blaster {
     var score: Float {
         let s = info
         let cyc = s.mech == .airTank || s.mech == .bow ? s.reload + s.charge : s.cycle
-        return min(170, s.damage * Float(s.pellets) / cyc) * (1 + 0.14 * Float(tier)) + (tier == 4 ? 80 : 0) + (s.weight == 0 ? 40 : 0)
+        let sidearm: Float = s.id == 0 ? 0.75 : 1        // it hits as hard as some finds, but nobody should put a find down for it
+        return min(170, s.damage * Float(s.pellets) / cyc) * sidearm * (1 + 0.14 * Float(tier)) + (tier == 4 ? 80 : 0) + (s.weight == 0 ? 40 : 0)
     }
 }
 

@@ -9,6 +9,9 @@ final class BotBrain {
     private var target: Int?, seenSince: Float = 0, lastSeen: Float = -99, lastPos = V3.zero
     private var nextLook: Float = 0, nextPlan: Float = 0, nextError: Float = 0, nextStrafe: Float = 0, nextDodge: Float = 0
     private var err = V2.zero, errGoal = V2.zero, strafe: Float = 1
+    private var stance = Stance.strafe
+    /// What the feet are doing in a fight. Each lasts a second or two, so an opponent can be read and led.
+    private enum Stance { case plant, strafe, press, give }
     private var yaw: Float = 0, pitch: Float = 0, started = false
     private var stuckPos = V3.zero, stuckTime: Float = 0, wantJump = false
     private var holdFire: Float = 0, burst: Float = 0
@@ -253,15 +256,27 @@ final class BotBrain {
 
         // Footwork
         let ideal: Float = s.shape == .long ? 34 : s.pellets > 1 || s.family == .jumbo && s.mech == .springer ? 8 : s.family == .ball ? 12 : 18
-        if m.time > nextStrafe { nextStrafe = m.time + rng.f(0.5, 1.6); if rng.chance(0.65) { strafe = -strafe } }
+        if m.time > nextStrafe {
+            nextStrafe = m.time + rng.f(1.1, 2.6)
+            let r = rng.f(), still = lerpf(0.5, 0.12, skill)
+            stance = r < still ? .plant : r < still + 0.2 ? .press : r < still + 0.3 ? .give : .strafe
+            if rng.chance(0.5) { strafe = -strafe }
+        }
         let to = safeNormalize(flat(e.pos - c.pos)), side = V3(-to.z, 0, to.x) * strafe
-        var dir = side * lerpf(0.5, 1, skill)
+        var dir = V3.zero, pace = lerpf(0.5, 0.95, skill)
+        switch stance {
+        case .plant: break
+        case .strafe: dir = side
+        case .press: dir = side * 0.5 + to
+        case .give: dir = side * 0.6 - to * 0.8
+        }
         let hurt = c.total < 45 && e.total > 45 && skill > 0.3
-        if hurt { dir -= to * 1.0 } else if dist > ideal * 1.35 { dir += to * 1.1 } else if dist < ideal * 0.55 { dir -= to * 0.8 }
+        if hurt { dir -= to * 1.4; pace = max(pace, 0.8) } else if dist > ideal * 1.35 { dir += to * 1.1 } else if dist < ideal * 0.55 { dir -= to * 0.8 }
+        let moving = simd_length(dir) > 0.1
         dir = safeNormalize(dir, side)
         let ahead = m.map.nav.cell(c.pos + dir * 1.4)
         if !m.map.nav.open[ahead] || (m.mode != .range && !m.soak.contains(c.pos + dir * 3)) { strafe = -strafe; dir = safeNormalize(-side + to * 0.4) }
-        steer(c, dir, &cmd)
+        if !moving && m.soak.contains(c.pos, margin: 1) { cmd.move = .zero } else { steer(c, dir, &cmd); cmd.move *= pace }
         cmd.aim = dist > 14 && skill > 0.25
 
         // Trigger discipline
@@ -293,14 +308,14 @@ final class BotBrain {
     }
 
     private func dodge(_ c: Contender, _ m: Match, _ cmd: inout Command) {
-        guard m.time > nextDodge, skill > 0.2 else { return }
+        guard m.time > nextDodge, skill > 0.35 else { return }      // Rookies stand and trade
         nextDodge = m.time + 0.12
         for p in m.projectiles where p.team != c.team {
             let d = c.chest - p.pos, dist = simd_length(d)
             if dist > 14 || dist < 2 { continue }
             let v = simd_normalize(p.vel)
             if simd_dot(d / dist, v) > 0.985 && rng.chance(0.05 + 0.3 * skill) {
-                strafe = -strafe
+                strafe = -strafe; if stance == .plant { stance = .strafe }
                 if p.damage > 40 && c.rollCooldown <= 0 && rng.chance(skill) { steer(c, V3(-v.z, 0, v.x) * strafe, &cmd); cmd.roll = true }
                 else if rng.chance(0.25 * skill) { cmd.jump = true }
                 nextDodge = m.time + 0.7
