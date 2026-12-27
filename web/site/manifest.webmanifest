@@ -1,0 +1,1 @@
+{ "name": "Darts Royale", "short_name": "Darts Royale", "start_url": "/", "display": "fullscreen", "orientation": "landscape", "background_color": "#5db7e8", "theme_color": "#5db7e8", "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png" }] }

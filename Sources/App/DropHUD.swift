@@ -2,25 +2,6 @@ import SwiftUI
 import GameController
 import simd
 
-/// What the player sees of the tumbler while the barge is overhead.
-struct HUDDrop {
-    struct Ball: Identifiable, Equatable { var id: Int, number: Int, name: String, mine: Bool }
-    var recent: [Ball] = []        // newest first
-    var mine = 0, inBag = 0, aboard = 0
-    var fuse: Float = 0            // seconds until our cannon goes, 0 when not called
-    var canThrow = false, squad = false
-    var route: Float = 0
-
-    init?(_ m: Match) {
-        guard m.mode.isRoyale, m.player.life == .aboard else { return nil }
-        let l = m.lottery, me = m.player.team
-        recent = l.called.enumerated().suffix(5).reversed().map { Ball(id: $0.offset, number: $0.element.ball.number, name: m.crewName($0.element.ball.team), mine: $0.element.ball.team == me) }
-        mine = l.balls[me].number; inBag = l.bag.count; aboard = m.contenders.reduce(0) { $0 + ($1.life == .aboard ? 1 : 0) }
-        fuse = l.fuse.map { max(0.01, $0.ends - m.time) } ?? 0
-        canThrow = m.canThrowBack; squad = m.mode == .royaleSquads; route = clampf(m.barge.t, 0, 1)
-    }
-}
-
 struct DropPanel: View {
     let d: HUDDrop, now: Double, pad: Bool, tall: Bool
     private var up: Bool { d.fuse > 0 }

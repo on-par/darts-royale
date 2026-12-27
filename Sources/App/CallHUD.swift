@@ -1,46 +1,6 @@
 import SwiftUI
 import simd
 
-/// What the Call Your Shot screens need to know, copied off the simulation each frame.
-struct HUDCall: Equatable {
-    struct Seat: Equatable { var name: String, letters: Int, up: Bool, caller: Bool, bot: Bool }
-    var seats: [Seat], word: String
-    var phase: CallShot.Phase, title: String, line: String, problem: String?
-    var steps: [String] = [], done = 0
-    var time: Float, bend: Float?, blaster: String, mine: Bool, passTo: String?, passWhy = ""
-    var verdict: String?, made = false, planted: Bool, watch = false
-    var twist: String?, rule = "", icon = ""
-
-    init(_ m: Match) {
-        let g = m.call!, me = m.player, y = g.yard
-        word = g.rules.word; phase = g.phase; time = g.timer; blaster = me.blaster.info.name; mine = m.yours; made = g.made
-        seats = g.seats.enumerated().map { Seat(name: $1.name, letters: $1.letters, up: $0 == g.up, caller: $0 == g.caller, bot: $1.bot) }
-        planted = g.phase == .attempt || me.aiming
-        bend = me.blaster.family == .disc && (g.phase == .plan || g.phase == .attempt) ? me.bend : nil
-        if let t = g.twist {
-            twist = t.name; rule = t.rule
-            let right = simd_dot(y.wind, rightOf(yaw: y.yaw)) > 0
-            icon = ["arrow.triangle.turn.up.right.diamond.fill", right ? "arrow.right" : "arrow.left", "2.circle.fill", "circle.hexagongrid.fill", "ruler.fill", "eye.slash.fill"][t.rawValue]
-        }
-        let who = seats[g.up].name, setting = g.up == g.caller
-        switch g.phase {
-        case .plan: title = mine ? "Your call" : "\(who) is planning"
-        case .over: title = "Game over"
-        case .pass where setting: title = "\(who)'s call"
-        default: title = mine ? (setting ? "Now make it" : g.secondTry ? "Second try" : "Match it") : "\(who) \(setting ? "goes for it" : "has to match")"
-        }
-        if let k = g.call {
-            line = y.sentence(k.route); steps = k.route.steps.map(y.words) + [y.targets[k.route.target].verb]; if k.route.bend { steps.insert("bend it", at: 0) }
-            done = g.phase == .flight || g.phase == .verdict ? (k.route.bend && g.flown.bend ? 1 : 0) + g.flown.matched(k.route) : 0
-            if g.phase == .verdict && g.made { done = steps.count }
-        } else if mine, let t = g.preview, t.route.target >= 0 { line = y.sentence(t.route) } else { line = mine ? "Walk around, then line one up" : "Looking for something nasty…" }
-        watch = mine && g.glimpse > 0
-        problem = g.phase == .plan && mine ? g.problem : nil
-        if g.phase == .pass { passTo = who; passWhy = setting ? "It's your call." : "Match this: " + line }
-        if g.phase == .verdict { verdict = g.why }
-    }
-}
-
 struct CallHUD: View {
     let session: GameSession, c: HUDCall, pad: Bool, tall: Bool
     var body: some View {

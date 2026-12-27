@@ -3,17 +3,6 @@ import MetalKit
 import UIKit
 import simd
 
-/// Something that moves on its own, so its pixels need their own motion. `half` is its size either side of `centre`, in the node's space.
-struct Mover { let node: SCNNode, centre: V3, half: V3; init(_ n: SCNNode, _ c: V3, _ h: V3) { node = n; centre = c; half = h } }
-
-protocol PipelineSource: AnyObject {
-    func frame(_ r: SCNSceneRenderer, at t: TimeInterval)
-    var movers: [Mover] { get }
-    var hasSea: Bool { get }
-    /// 0 switches motion blur off; 1 is a normal camera shutter.
-    var shutter: Float { get }
-}
-
 /// Draws a SceneKit scene through our own HDR pipeline. SceneKit does geometry, materials and shadow maps; everything after that is in Post.metal.
 final class PipelineView: UIView {
     override class var layerClass: AnyClass { CAMetalLayer.self }
