@@ -1,0 +1,92 @@
+# Builds the browser version on every pull request, and puts it live when main changes.
+name: Web
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  SITE: https://darts-royale.pages.dev
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: swift:6.4.4      # must match the SDK below exactly
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      SWIFTC: swiftc
+      SDK_URL: https://download.swift.org/swift-6.4.4-release/wasm-sdk/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE_wasm.artifactbundle.tar.gz
+      SDK_SHA256: 01e9c7af493f398d545050d5279901fff0fd9f3d0bd2fb345fd5ea862063a734
+      BINARYEN_URL: https://github.com/WebAssembly/binaryen/releases/download/version_134.a/binaryen-version_134.a-x86_64-linux.tar.gz
+      BINARYEN_SHA256: 1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Get the WebAssembly tools
+        run: |
+          set -euo pipefail
+          apt-get update -qq && apt-get install -y -qq curl rsync perl >/dev/null
+          echo "DARTS_WEB=$RUNNER_TEMP/web" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/web/sdk" "$RUNNER_TEMP/web/dist" "$RUNNER_TEMP/binaryen"
+          curl -fsSL --retry 3 "$SDK_URL" -o "$RUNNER_TEMP/sdk.tgz"
+          echo "$SDK_SHA256  $RUNNER_TEMP/sdk.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/sdk.tgz" -C "$RUNNER_TEMP/web/sdk"
+          curl -fsSL --retry 3 "$BINARYEN_URL" -o "$RUNNER_TEMP/binaryen.tgz"
+          echo "$BINARYEN_SHA256  $RUNNER_TEMP/binaryen.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/binaryen.tgz" --strip-components=1 -C "$RUNNER_TEMP/binaryen"
+          echo "$RUNNER_TEMP/binaryen/bin" >> "$GITHUB_PATH"
+      - name: Get the characters and sounds
+        # They are too big for the repo, so they come from the live site. A wrong or missing file stops the build here.
+        run: |
+          set -euo pipefail
+          list="$PWD/web/assets.sha256"; cd "$DARTS_WEB/dist"
+          while read -r sum file; do
+            mkdir -p "$(dirname "$file")"
+            curl -fsSL --retry 3 "$SITE/$file?v=${sum:0:10}" -o "$file"
+          done < "$list"
+          sha256sum -c "$list"
+      - name: Build
+        run: ./web/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: ${{ env.DARTS_WEB }}/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: dist
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Put it live
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4.113.0 pages deploy dist --project-name darts-royale --branch main --commit-hash "$GITHUB_SHA"
+      - name: Check the live site is this build
+        run: |
+          for i in $(seq 1 20); do
+            curl -fsSL "$SITE/version.js?check=$GITHUB_RUN_ID-$i" | cmp -s - dist/version.js && { echo "Live."; exit 0; }
+            sleep 6
+          done
+          echo "The live site is not serving this build."; exit 1
