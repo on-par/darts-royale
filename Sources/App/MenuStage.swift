@@ -4,6 +4,7 @@ import simd
 /// The town, the camera and your Contender behind the menus. The browser version uses it too.
 final class MenuStage: NSObject, PipelineSource {
     var hasSea: Bool { world?.hasSea ?? false }
+    var mist: SIMD4<Float> { world?.map.mist ?? .zero }
     var shutter: Float { 0 }
     var movers: [Mover] { (figure.map { [Mover($0.root, V3(0, 1.02, 0), V3(0.75, 0.98, 0.85))] } ?? []) + (world?.movers ?? []) }
     let scene = SCNScene(), cam = SCNNode(), stage = SCNNode()

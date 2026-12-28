@@ -122,6 +122,7 @@ final class GameSession: NSObject, PipelineSource {
 
     var viewSize = CGSize.zero
     var hasSea: Bool { world.hasSea }
+    var mist: SIMD4<Float> { world.map.mist ?? .zero }
     /// Blur eases off while aiming, so a target is never smeared as you line it up.
     var shutter: Float { settings.reduceMotion || settings.motionBlur == false ? 0 : 1 - 0.75 * aimT }
     var movers: [Mover] { (viewmodel.isHidden ? [] : [Mover(viewmodel, V3(0, 0, -0.45), V3(0.7, 0.6, 0.6))]) + renderer.movers + world.movers }
