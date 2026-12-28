@@ -1,6 +1,7 @@
 // Loads the game, gives it a screen, speakers and something to press, and runs the clock.
 import hashes from './version.js';
 import { system, unpackPeople } from './files.js';
+import { Downloads } from './download.js';
 import { Renderer } from './gl.js';
 import { Sound } from './audio.js';
 import { Controls, B } from './input.js';
@@ -11,10 +12,8 @@ const el = id => document.getElementById(id), stage = el('stage'), loading = el(
 const card = (title, line) => { loading.querySelector('h1').textContent = title; loading.querySelector('p').textContent = line; loading.classList.remove('gone'); }, uncover = () => loading.classList.add('gone');
 let fetched = 0; const expected = 10.4e6, bar = loading.querySelector('.bar i');
 /// Fetches a file, moving the bar as it arrives.
-async function get(path, count = false) {
-  const r = await fetch(`${path}?v=${hashes[path] ?? ''}`); if (!r.ok) throw new Error(`${path} did not load (${r.status})`); if (!count || !r.body) return r;
-  const through = new TransformStream({ transform(c, t) { fetched += c.length; bar.style.width = Math.min(100, fetched / expected * 100) + '%'; t.enqueue(c); } }); return new Response(r.body.pipeThrough(through), { headers: r.headers });
-}
+const files = new Downloads(n => { fetched += n; bar.style.width = Math.min(100, fetched / expected * 100) + '%'; });
+const get = (path, count = false) => files.get(`${path}?v=${hashes[path] ?? ''}`, count);
 function fail(e) { console.error(e); card("That didn't work", e.message ?? String(e)); loading.querySelector('.spin').hidden = loading.querySelector('.bar').hidden = true; window.__error = String(e?.stack ?? e); }
 
 let x, gl, hud, menus, controls, profile, state = null, paused = false, playing = false, warm = 0, info = null, over = false;

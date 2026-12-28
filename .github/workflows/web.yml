@@ -56,6 +56,8 @@ jobs:
             curl -fsSL --retry 3 "$SITE/$file?v=${sum:0:10}" -o "$file"
           done < "$list"
           sha256sum -c "$list"
+      - name: Test the downloader
+        run: node --test web/tools/download.test.mjs
       - name: Build
         run: ./web/build.sh
       - uses: actions/upload-artifact@v4
