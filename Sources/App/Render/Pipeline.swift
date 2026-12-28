@@ -34,6 +34,8 @@ final class PipelineView: UIView {
     /// Strength of the light rays; 0 switches them off. For captures: -rays 0.5
     var rays = DebugLaunch.value("rays").flatMap(Float.init) ?? 1
     /// How strongly distance drains colour and contrast and turns things blue; 0 leaves only the plain haze. For captures: -depth 0
+    /// How wide the lens is open in the menus; 0 keeps everything sharp. For captures: -focus 0
+    var aperture = DebugLaunch.value("focus").flatMap(Float.init) ?? 1
     var depth = DebugLaunch.value("depth").flatMap(Float.init) ?? 1
     /// For captures: -eye "x,y,z,x,y,z" holds the camera at the first point, looking at the second.
     private static let pinned: [Float]? = DebugLaunch.value("eye").map { $0.split(separator: ",").compactMap { Float($0) } }.flatMap { $0.count == 6 ? $0 : nil }
@@ -101,7 +103,7 @@ final class PipelineView: UIView {
         }
         tex = ["color": make(.rgba16Float, cap.x, cap.y, [.renderTarget, .shaderRead]), "depth": make(.depth32Float, cap.x, cap.y, [.renderTarget, .shaderRead]), "shade": make(.rgba16Float, (cap.x + 1) / 2, (cap.y + 1) / 2),
                "lit": make(.rgba16Float, cap.x, cap.y), "velocity": make(.rg16Float, cap.x, cap.y), "tiles": make(.rg16Float, (cap.x + 15) / 16, (cap.y + 15) / 16),
-               "a": make(.rgba16Float, out.x, out.y), "b": make(.rgba16Float, out.x, out.y), "blur": make(.rgba16Float, out.x, out.y),
+               "a": make(.rgba16Float, out.x, out.y), "b": make(.rgba16Float, out.x, out.y), "blur": make(.rgba16Float, out.x, out.y), "lens": make(.rgba16Float, out.x, out.y),
                "air": make(.rgba16Float, (cap.x + 1) / 2, (cap.y + 1) / 2)]
         // The sun's view is only drawn on High. Its colour image is never read; it has the scene's format so SceneKit can reuse the shaders it has already built.
         // The mirror image is drawn at half size, and only on High. Elsewhere it is a dot nobody reads
@@ -113,7 +115,7 @@ final class PipelineView: UIView {
 
     // MARK: Frame
 
-    private struct Frame { var viewToWorld, prevViewProj, worldToView: float4x4; var proj, clip, size, cam, sun, sunW: SIMD4<Float>; var opt: SIMD4<UInt32>; var toSun: float4x4; var mist, fog, pond: SIMD4<Float> }
+    private struct Frame { var viewToWorld, prevViewProj, worldToView: float4x4; var proj, clip, size, cam, sun, sunW: SIMD4<Float>; var opt: SIMD4<UInt32>; var toSun: float4x4; var mist, fog, focus, pond: SIMD4<Float> }
     private struct Volume { var toLocal, toPrev: float4x4; var ext: SIMD4<Float> }
     private static func halton(_ i: Int, _ b: Int) -> Float { var f: Float = 1, r: Float = 0, k = i; while k > 0 { f /= Float(b); r += f * Float(k % b); k /= b }; return r }
 
@@ -152,7 +154,7 @@ final class PipelineView: UIView {
         let sv = view * SIMD4(Forge.sun, 0)
         var u = Frame(viewToWorld: world, prevViewProj: fresh ? vp : prevVP, worldToView: view, proj: SIMD4(p00, p11, jit.x, jit.y), clip: SIMD4(n, f, Float(time), Float(index % 1024)),
                       size: SIMD4(rf.x, rf.y, Float(out.x), Float(out.y)), cam: SIMD4(pos, 0.88), sun: SIMD4(sv.x, sv.y, sv.z, source.shutter * 0.5), sunW: SIMD4(Forge.sun, fresh ? 1 : 0),
-                      opt: SIMD4(UInt32(tier.rawValue), UInt32(vols.count), source.hasSea ? 1 : 0, 0), toSun: toSun, mist: source.mist, fog: SIMD4(0, 0, 0, depth), pond: source.pond)
+                      opt: SIMD4(UInt32(tier.rawValue), UInt32(vols.count), source.hasSea ? 1 : 0, 0), toSun: toSun, mist: source.mist, fog: SIMD4(0, 0, 0, depth), focus: SIMD4(tier == .low ? 0 : source.focus * (aperture > 0 ? 1 : 0), Float(out.y) * 0.011, Float(out.y) * 0.018 * aperture, tier == .high ? 32 : 16), pond: source.pond)
         prevVP = vp
 
         // Every other frame, depth as the sun sees it: a box 150 m wide around what is in front of the camera, moved in whole texels so its edges do not crawl
@@ -214,9 +216,10 @@ final class PipelineView: UIView {
         }
         run("temporal", [lit, depth, vel, hist, cur], out.x, out.y)
         var final = cur
+        if u.focus.x > 0 { run("lens", [cur, depth, tex["lens"]!], out.x, out.y); final = tex["lens"]! }
         if source.shutter > 0, tier != .low {
             run("tileMax", [vel, tex["tiles"]!], (rs.x + 15) / 16, (rs.y + 15) / 16)
-            run("motionBlur", [cur, vel, tex["tiles"]!, depth, tex["blur"]!], out.x, out.y); final = tex["blur"]!
+            run("motionBlur", [final, vel, tex["tiles"]!, depth, tex["blur"]!], out.x, out.y); final = tex["blur"]!
         }
         for i in 0..<bloom.count { run("bloomDown", [i == 0 ? final : bloom[i - 1], bloom[i]], bloom[i].width, bloom[i].height) { e in var first: UInt32 = i == 0 ? 1 : 0; e.setBytes(&first, length: 4, index: 0) } }
         run("meter", [bloom[bloom.count - 1]], 1, 1) { e in e.setBuffer(self.adapt, offset: 0, index: 0); e.setBytes(&u, length: MemoryLayout<Frame>.stride, index: 1) }

@@ -239,7 +239,18 @@ void main() {
   o = vec4((vec3(1.0, 0.90, 0.72) * 1.9 * ph * s.x + around * 0.22 * s.y) * power, mix(1.0, s.z, saturate(power)));
 }`;
 
-export const QUALITY = [{ scale: 0.6, shadow: 1024, reach: [9, 34], soft: 0, samples: 0, bloom: 3, shafts: 0, mirror: 0 }, { scale: 0.8, shadow: 1536, reach: [11, 48], soft: 5, samples: 2, bloom: 4, shafts: 16, mirror: 0.5 }, { scale: 1, shadow: 2048, reach: [12, 60], soft: 9, samples: 4, bloom: 5, shafts: 32, mirror: 0.5 }];
+// A wide aperture: sharp at one distance, and everything else spread into discs that grow with how far off it is.
+// A sample only counts if its own disc reaches this pixel, so what is in focus never smears onto what is behind it.
+const LENS = V + METAL + RAY + `in vec2 q; out vec4 o; uniform sampler2D src; uniform vec2 e; uniform vec4 focus;      // focus: distance in metres, largest disc in pixels, aperture in pixels, samples
+float disc(vec2 at) { float z = metres(at); return min(focus.z * max(abs(z - focus.x) - 0.1 * focus.x, 0.0) / z, focus.y); }
+void main() {
+  vec3 c = textureLod(src, q, 0.0).rgb; float r = disc(q); if (r < 0.6) { o = vec4(c, 1.0); return; }
+  float w = 1.0, n = focus.w, a = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2832;
+  for (int i = 0; i < 48; i++) { if (float(i) >= n) break; float k = sqrt((float(i) + 0.5) / n) * r, t = float(i) * 2.39996 + a; vec2 at = q + vec2(cos(t), sin(t)) * k * e; float m = smoothstep(k - 1.0, k + 1.0, disc(at)); c += min(textureLod(src, at, 0.0).rgb, 12.0) * m; w += m; }
+  o = vec4(c / w, 1.0);
+}`;
+
+export const QUALITY = [{ scale: 0.6, shadow: 1024, reach: [9, 34], soft: 0, samples: 0, bloom: 3, shafts: 0, mirror: 0, lens: 0 }, { scale: 0.8, shadow: 1536, reach: [11, 48], soft: 5, samples: 2, bloom: 4, shafts: 16, mirror: 0.5, lens: 20 }, { scale: 1, shadow: 2048, reach: [12, 60], soft: 9, samples: 4, bloom: 5, shafts: 32, mirror: 0.5, lens: 40 }];
 
 export class Renderer {
   constructor(canvas) {
@@ -247,12 +258,12 @@ export class Renderer {
     if (!gl) throw new Error('This browser has no WebGL 2.'); this.canvas = canvas;
     if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('This graphics card cannot draw in high dynamic range.');
     this.aniso = gl.getExtension('EXT_texture_filter_anisotropic'); this.slow = /SwiftShader|llvmpipe|Software/i.test(gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER));
-    const l = Math.hypot(...SUN); this.sun = SUN.map(x => x / l); this.meshes = new Map(); this.mats = []; this.images = new Map(); this.drawings = new Map(); this.quality = 2; this.zoom = 1; this.stats = {}; this.fx = { shafts: 1, wear: 1, mirror: 1, depth: 1 };      // strengths, so one effect can be turned down or off
+    const l = Math.hypot(...SUN); this.sun = SUN.map(x => x / l); this.meshes = new Map(); this.mats = []; this.images = new Map(); this.drawings = new Map(); this.quality = 2; this.zoom = 1; this.stats = {}; this.fx = { shafts: 1, wear: 1, mirror: 1, depth: 1, focus: 1 };      // strengths, so one effect can be turned down or off
     // Programs compile side by side while the sky is painted
     const tiles = `const vec2 tiles[${TILES.length}] = vec2[${TILES.length}](${TILES.map(t => `vec2(${t[0].toFixed(4)}, ${t[1].toFixed(4)})`)});`, make = (k, d = '') => { const defs = (SKINNED.has(k) ? '#define SKIN\n' : '') + (k === 'foliage' ? '#define SWAY\n#define LEAFY\n' : '') + d; return compile(gl, vertex(defs), V + 'precision highp sampler2DArray;\n' + defs + COMMON + tiles + FRAGMENTS[k], k); };
     this.pending = Object.fromEntries(LOOKS.map(k => [k, make(k)])); this.pending.skin = make('person', '#define SKINTONE\n');
     for (const [k, d] of [['cast', ''], ['castSkin', '#define SKIN\n'], ['castLeaf', '#define SWAY\n#define LEAFY\n']]) this.pending[k] = compile(gl, shadowVertex(d), shadowFragment(d), k);
-    for (const [k, f] of [['back', SKYF], ['down', DOWN], ['up', UP], ['tone', TONE], ['shaft', SHAFT], ['beams', BEAMS]]) this.pending[k] = compile(gl, FULL, f, k);
+    for (const [k, f] of [['back', SKYF], ['down', DOWN], ['up', UP], ['tone', TONE], ['shaft', SHAFT], ['beams', BEAMS], ['lens', LENS]]) this.pending[k] = compile(gl, FULL, f, k);
     this.instances = gl.createBuffer(); this.boneTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.boneTex); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, 768, 16); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     this.white = this.solid(255, 255, 255, 255); this.flatN = this.solid(128, 128, 255, 255);
   }
@@ -298,7 +309,7 @@ export class Renderer {
   resize() {
     const gl = this.gl, q = QUALITY[this.quality], dpr = Math.min(devicePixelRatio || 1, 2), W = Math.max(1, Math.round(this.canvas.clientWidth * dpr)), H = Math.max(1, Math.round(this.canvas.clientHeight * dpr));
     const s = q.scale * this.zoom, w = Math.max(2, Math.round(W * s)), h = Math.max(2, Math.round(H * s)), key = `${W} ${H} ${w} ${h} ${this.quality}`; if (key === this.key) return; this.key = key; if (this.canvas.width !== W || this.canvas.height !== H) { this.canvas.width = W; this.canvas.height = H; }
-    const t = this.targets; if (t) { gl.deleteFramebuffer(t.scene); gl.deleteRenderbuffer(t.color); gl.deleteRenderbuffer(t.depth); for (const l of [t.flat, t.far, t.air, ...t.chain, ...(t.mirror ? [t.mirror] : [])]) { gl.deleteFramebuffer(l.f); gl.deleteTexture(l.t); } if (t.mirror) gl.deleteRenderbuffer(t.mirror.d); }
+    const t = this.targets; if (t) { gl.deleteFramebuffer(t.scene); gl.deleteRenderbuffer(t.color); gl.deleteRenderbuffer(t.depth); for (const l of [t.flat, t.far, t.air, t.lens, ...t.chain, ...(t.mirror ? [t.mirror] : [])]) { gl.deleteFramebuffer(l.f); gl.deleteTexture(l.t); } if (t.mirror) gl.deleteRenderbuffer(t.mirror.d); }
     const layer = (w, h, f) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, f, w, h); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); const b = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, b); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); return { t, f: b, w, h }; };
     const F = gl.RGBA16F, max = Math.min(q.samples, gl.getInternalformatParameter(gl.RENDERBUFFER, F, gl.SAMPLES)[0] ?? 0), scene = gl.createFramebuffer(), color = gl.createRenderbuffer(), depth = gl.createRenderbuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, scene); gl.bindRenderbuffer(gl.RENDERBUFFER, color); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, max, F, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color);
@@ -307,7 +318,7 @@ export class Renderer {
     // The scene's depth, copied to where shaders can read it
     const far = { t: gl.createTexture(), f: gl.createFramebuffer(), w, h }; gl.bindTexture(gl.TEXTURE_2D, far.t); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT32F, w, h); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     gl.bindFramebuffer(gl.FRAMEBUFFER, far.f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, far.t, 0); gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
-    this.targets = { scene, color, depth, flat: layer(w, h, F), far, air: layer(Math.max(2, w >> 1), Math.max(2, h >> 1), F), chain, w, h };
+    this.targets = { scene, color, depth, flat: layer(w, h, F), far, air: layer(Math.max(2, w >> 1), Math.max(2, h >> 1), F), lens: layer(w, h, F), chain, w, h };
     // The world upside down, for water to show. Smaller than the screen: ripples hide the difference
     if (q.mirror > 0) { const m = this.targets.mirror = layer(Math.max(2, Math.round(w * q.mirror)), Math.max(2, Math.round(h * q.mirror)), F); m.d = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, m.d); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, m.w, m.h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, m.d); }
     if (this.shadowSize !== q.shadow) { this.shadowSize = q.shadow; if (this.shadow) gl.deleteTexture(this.shadow); this.shadow = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.shadow); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.DEPTH_COMPONENT32F, q.shadow, q.shadow, 2);
@@ -382,7 +393,7 @@ export class Renderer {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); for (const b of clear) { use(b.mat); gl.depthMask(b.mat.write && !b.mat.add && b.mat.look !== 'flat'); go(b); }
     gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.depthMask(true);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, T.scene); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, T.flat.f); gl.blitFramebuffer(0, 0, T.w, T.h, 0, 0, T.w, T.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-    const beams = Q.shafts > 0 && this.fx.shafts > 0; if (beams) { gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, T.far.f); gl.blitFramebuffer(0, 0, T.w, T.h, 0, 0, T.w, T.h, gl.DEPTH_BUFFER_BIT, gl.NEAREST); }
+    const beams = Q.shafts > 0 && this.fx.shafts > 0, focus = Q.lens > 0 && this.fx.focus > 0 ? cam[9] : 0; if (beams || focus > 0) { gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, T.far.f); gl.blitFramebuffer(0, 0, T.w, T.h, 0, 0, T.w, T.h, gl.DEPTH_BUFFER_BIT, gl.NEAREST); }
 
     gl.bindVertexArray(this.vaoEmpty); const pass = (p, src, dst, more) => { gl.useProgram(p.p); gl.bindFramebuffer(gl.FRAMEBUFFER, dst?.f ?? null); gl.viewport(0, 0, dst?.w ?? this.canvas.width, dst?.h ?? this.canvas.height); tex(0, gl.TEXTURE_2D, src.t); gl.uniform1i(p.u.src, 0); gl.uniform2f(p.u.e, 1 / src.w, 1 / src.h); more?.(p.u); gl.drawArrays(gl.TRIANGLES, 0, 3); };
     if (beams) {
@@ -390,9 +401,11 @@ export class Renderer {
       pass(this.prog.shaft, T.flat, T.air, u => { ray(u); gl.uniform1i(u.shade, 4); gl.uniformMatrix4fv(u.cast0, false, c0); gl.uniformMatrix4fv(u.cast1, false, c1); gl.uniform4f(u.fog, Q.shafts, 190, time, Q.reach[1] * 1.5); gl.uniform4f(u.mist, cam[10], cam[11], cam[12], cam[13]); });
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.SRC_ALPHA); pass(this.prog.beams, T.air, T.flat, u => { ray(u); gl.uniform1i(u.sky, 1); gl.uniform1f(u.power, this.fx.shafts); }); tex(1, gl.TEXTURE_2D, this.sky); gl.disable(gl.BLEND); tex(2, gl.TEXTURE_2D, this.light);
     }
-    T.chain.forEach((d, i) => pass(this.prog.down, i ? T.chain[i - 1] : T.flat, d, u => gl.uniform1f(u.first, i ? 0 : 1)));
+    let flat = T.flat;
+    if (focus > 0) { pass(this.prog.lens, T.flat, T.lens, u => { tex(2, gl.TEXTURE_2D, T.far.t); gl.uniform1i(u.depth, 2); gl.uniform2f(u.lens, zt, zz); gl.uniform4f(u.focus, focus, T.h * 0.011, T.h * 0.018 * this.fx.focus, Q.lens); }); tex(2, gl.TEXTURE_2D, this.light); flat = T.lens; }
+    T.chain.forEach((d, i) => pass(this.prog.down, i ? T.chain[i - 1] : flat, d, u => gl.uniform1f(u.first, i ? 0 : 1)));
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); for (let i = T.chain.length - 1; i > 0; i--) pass(this.prog.up, T.chain[i], T.chain[i - 1]); gl.disable(gl.BLEND);
-    tex(1, gl.TEXTURE_2D, T.chain[0].t); pass(this.prog.tone, T.flat, null, u => { gl.uniform1i(u.bloom, 1); gl.uniform1f(u.seed, (time * 60 | 0) % 64 * 5.588); });
+    tex(1, gl.TEXTURE_2D, T.chain[0].t); pass(this.prog.tone, flat, null, u => { gl.uniform1i(u.bloom, 1); gl.uniform1f(u.seed, (time * 60 | 0) % 64 * 5.588); });
     this.stats = { calls, tris: Math.round(tris), draws: n, size: `${T.w}x${T.h}` };
   }
 }

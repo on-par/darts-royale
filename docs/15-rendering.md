@@ -15,6 +15,7 @@ SceneKit draws the objects, materials and shadow maps into an HDR image and a de
 | Light rays | Half resolution. Walks each view ray through the mist and adds up the light it sends back, in sun and in shade | `mist` |
 | Compose | Sky, water reflections (the mirror image, or else the screen, then sky), haze that thickens with distance and near the ground, light rays, motion vectors | `compose` |
 | Temporal anti-aliasing | Adds up 16 sub-pixel camera offsets, and upscales to the screen | `temporal` |
+| Depth of field | In the menus only: blurs what is nearer or farther than your Contender's eyes | `lens` |
 | Motion blur | Follows motion vectors. Only moving things smear | `tileMax`, `motionBlur` |
 | Bloom and exposure | Six-level bloom, slow exposure within a narrow range | `bloomDown`, `bloomUp`, `meter` |
 | Output | Edge smoothing, sharpening, ACES tone curve, slight vignette and grain | `screenF` |
@@ -47,6 +48,16 @@ Far things look far for three reasons, all applied where the haze is (`compose` 
 
 The sky is left alone. Near things, where the play is, are not changed. `-depth 0` (iOS) or `gl.fx.depth = 0` (web) leaves only the plain haze, for comparison.
 
+## Depth of field
+
+In the menus the camera behaves like one with a wide aperture: your Contender's eyes are sharp and the pier behind them is soft. A match keeps everything sharp, because you need to see what you are aiming at.
+
+- A `PipelineSource` gives the distance to focus on (`focus`, in metres straight ahead). `MenuStage` gives the distance to the Contender's eyes. `GameSession` gives 0, which switches the step off.
+- Each pixel gets a disc that grows with how far its depth is from the focus distance, up to about 1% of the screen height. A band of a tenth of the focus distance either side stays fully sharp, so the whole face is in focus and not only the eyes.
+- The blur gathers samples over that disc, but a sample only counts if its own disc reaches the pixel. So the sharp Contender never smears onto the blurred background.
+- iOS: the `lens` kernel after the temporal pass, 16 samples on Balanced and 32 on High. Web: the `LENS` pass before bloom, 20 and 40 samples. Battery leaves it out on both.
+- `-focus 0` (iOS) or `gl.fx.focus = 0` (web) turns it off for comparison.
+
 ## Water as a mirror
 
 The sea and the camp pond show the world upside down: the pier, the Ferris wheel, cabins, trees and Contenders.
@@ -69,7 +80,7 @@ SceneKit cannot output motion per vertex. Anything that moves is listed as a `Mo
 
 | Setting | Scene resolution | Leaves out |
 |---|---|---|
-| Battery | 45–67% | Occlusion, contact shadows, motion blur, screen reflections, light rays, mirror image |
+| Battery | 45–67% | Occlusion, contact shadows, motion blur, screen reflections, light rays, mirror image, depth of field |
 | Balanced | 50–77% | Screen reflections, light rays, mirror image |
 | High | 50–87% | Nothing |
 

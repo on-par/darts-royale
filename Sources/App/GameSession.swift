@@ -124,6 +124,7 @@ final class GameSession: NSObject, PipelineSource {
     var hasSea: Bool { world.hasSea }
     var mist: SIMD4<Float> { world.map.mist ?? .zero }
     var pond: SIMD4<Float> { world.map.pond ?? .zero }
+    var focus: Float { 0 }
     func mirror(from p: V3) -> SIMD2<Float> { world.map.mirror(from: p) }
     /// Blur eases off while aiming, so a target is never smeared as you line it up.
     var shutter: Float { settings.reduceMotion || settings.motionBlur == false ? 0 : 1 - 0.75 * aimT }
