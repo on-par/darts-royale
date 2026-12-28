@@ -27,6 +27,10 @@ final class PipelineView: UIView {
     /// A second camera where the sun is. What it sees first is what the sun lights, which is how the mist knows where the rays are.
     private let sunEye = SCNNode(), sunCamera = SCNCamera()
     private var toSun = matrix_identity_float4x4
+    /// A third camera under the water, where a mirror would put this one. What it sees is what the water shows.
+    private let mirrorEye = SCNNode(), mirrorCamera = SCNCamera()
+    /// 0 switches the mirror image off, leaving the sea its screen-space reflections. For captures: -mirror 0
+    var mirrors = DebugLaunch.value("mirror").flatMap(Float.init) ?? 1
     /// Strength of the light rays; 0 switches them off. For captures: -rays 0.5
     var rays = DebugLaunch.value("rays").flatMap(Float.init) ?? 1
     /// For captures: -eye "x,y,z,x,y,z" holds the camera at the first point, looking at the second.
@@ -40,7 +44,7 @@ final class PipelineView: UIView {
         super.init(frame: .zero)
         renderer.scene = scene; renderer.usesReverseZ = true; renderer.isPlaying = true
         eye.camera = eyeCamera; camera.addChildNode(eye); renderer.pointOfView = eye
-        sunCamera.usesOrthographicProjection = true; sunEye.camera = sunCamera; sunEye.simdOrientation = Forge.sunTurn; scene.rootNode.addChildNode(sunEye)
+        sunCamera.usesOrthographicProjection = true; sunEye.camera = sunCamera; sunEye.simdOrientation = Forge.sunTurn; scene.rootNode.addChildNode(sunEye); mirrorEye.camera = mirrorCamera; scene.rootNode.addChildNode(mirrorEye)
         metal.device = forge.device; metal.pixelFormat = .bgra8Unorm; metal.framebufferOnly = true; metal.isOpaque = true; metal.maximumDrawableCount = 3; metal.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         isUserInteractionEnabled = false
         let n = NotificationCenter.default
@@ -98,6 +102,8 @@ final class PipelineView: UIView {
                "a": make(.rgba16Float, out.x, out.y), "b": make(.rgba16Float, out.x, out.y), "blur": make(.rgba16Float, out.x, out.y),
                "air": make(.rgba16Float, (cap.x + 1) / 2, (cap.y + 1) / 2)]
         // The sun's view is only drawn on High. Its colour image is never read; it has the scene's format so SceneKit can reuse the shaders it has already built.
+        // The mirror image is drawn at half size, and only on High. Elsewhere it is a dot nobody reads
+        let mw = q == .high ? (cap.x + 1) / 2 : 2, mh = q == .high ? (cap.y + 1) / 2 : 2; tex["mirror"] = make(.rgba16Float, mw, mh, [.renderTarget, .shaderRead]); tex["mirrorDepth"] = make(.depth32Float, mw, mh, [.renderTarget])
         if q == .high { tex["sunDepth"] = make(.depth32Float, 1024, 1024, [.renderTarget, .shaderRead]); tex["sunColor"] = make(.rgba16Float, 1024, 1024, [.renderTarget]) }
         bloom = []; bloomUp = []; var w = out.x / 2, h = out.y / 2
         for _ in 0..<6 { bloom.append(make(.rgba16Float, w, h)); bloomUp.append(make(.rgba16Float, w, h)); w /= 2; h /= 2 }
@@ -105,7 +111,7 @@ final class PipelineView: UIView {
 
     // MARK: Frame
 
-    private struct Frame { var viewToWorld, prevViewProj, worldToView: float4x4; var proj, clip, size, cam, sun, sunW: SIMD4<Float>; var opt: SIMD4<UInt32>; var toSun: float4x4; var mist, fog: SIMD4<Float> }
+    private struct Frame { var viewToWorld, prevViewProj, worldToView: float4x4; var proj, clip, size, cam, sun, sunW: SIMD4<Float>; var opt: SIMD4<UInt32>; var toSun: float4x4; var mist, fog, pond: SIMD4<Float> }
     private struct Volume { var toLocal, toPrev: float4x4; var ext: SIMD4<Float> }
     private static func halton(_ i: Int, _ b: Int) -> Float { var f: Float = 1, r: Float = 0, k = i; while k > 0 { f /= Float(b); r += f * Float(k % b); k /= b }; return r }
 
@@ -144,7 +150,7 @@ final class PipelineView: UIView {
         let sv = view * SIMD4(Forge.sun, 0)
         var u = Frame(viewToWorld: world, prevViewProj: fresh ? vp : prevVP, worldToView: view, proj: SIMD4(p00, p11, jit.x, jit.y), clip: SIMD4(n, f, Float(time), Float(index % 1024)),
                       size: SIMD4(rf.x, rf.y, Float(out.x), Float(out.y)), cam: SIMD4(pos, 0.88), sun: SIMD4(sv.x, sv.y, sv.z, source.shutter * 0.5), sunW: SIMD4(Forge.sun, fresh ? 1 : 0),
-                      opt: SIMD4(UInt32(tier.rawValue), UInt32(vols.count), source.hasSea ? 1 : 0, 0), toSun: toSun, mist: source.mist, fog: .zero)
+                      opt: SIMD4(UInt32(tier.rawValue), UInt32(vols.count), source.hasSea ? 1 : 0, 0), toSun: toSun, mist: source.mist, fog: .zero, pond: source.pond)
         prevVP = vp
 
         // Every other frame, depth as the sun sees it: a box 150 m wide around what is in front of the camera, moved in whole texels so its edges do not crawl
@@ -170,6 +176,21 @@ final class PipelineView: UIView {
             u.toSun = toSun; u.fog = SIMD4(rays, tier == .high ? 24 : 14, reach * 1.4, 0)
         }
 
+        // The world as the water shows it: drawn from under the surface, with everything below the waterline cut away
+        let glass = source.mirror(from: pos)
+        if tier == .high, mirrors > 0, glass.y > 0, let image = tex["mirror"] {
+            let twin = mirrored(world, height: glass.x), plane = twin.transpose * SIMD4<Float>(0, 1, 0, -glass.x - 0.02)      // just above the surface, or the water itself would be in the picture, seen from below
+            SCNTransaction.begin(); SCNTransaction.animationDuration = 0
+            mirrorEye.simdTransform = twin; mirrorCamera.zNear = base.zNear; mirrorCamera.zFar = base.zFar; mirrorCamera.projectionTransform = SCNMatrix4(projection(steady, cutAt: plane))
+            SCNTransaction.commit()
+            let mp = MTLRenderPassDescriptor()
+            mp.colorAttachments[0].texture = image; mp.colorAttachments[0].loadAction = .clear; mp.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0); mp.colorAttachments[0].storeAction = .store
+            mp.depthAttachment.texture = tex["mirrorDepth"]; mp.depthAttachment.loadAction = .clear; mp.depthAttachment.clearDepth = 0; mp.depthAttachment.storeAction = .dontCare
+            renderer.pointOfView = mirrorEye
+            renderer.render(atTime: time, viewport: CGRect(x: 0, y: 0, width: (rs.x + 1) / 2, height: (rs.y + 1) / 2), commandBuffer: cb, passDescriptor: mp)
+            renderer.pointOfView = eye; u.opt.w = UInt32(glass.y); u.pond.y = glass.x
+        }
+
         let t4 = CACurrentMediaTime()
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = tex["color"]; pass.colorAttachments[0].loadAction = .clear; pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0); pass.colorAttachments[0].storeAction = .store
@@ -185,7 +206,7 @@ final class PipelineView: UIView {
         let color = tex["color"]!, depth = tex["depth"]!, half = tex["shade"]!, lit = tex["lit"]!, vel = tex["velocity"]!, hist = tex[flip ? "a" : "b"]!, cur = tex[flip ? "b" : "a"]!
         if tier != .low { run("shade", [depth, half], (rs.x + 1) / 2, (rs.y + 1) / 2) }
         if u.fog.x > 0 { run("mist", [depth, tex["sunDepth"]!, tex["air"]!], (rs.x + 1) / 2, (rs.y + 1) / 2) }
-        run("compose", [color, depth, half, forge.sky, lit, vel, tex["air"]!], rs.x, rs.y) { e in
+        run("compose", [color, depth, half, forge.sky, lit, vel, tex["air"]!, tex["mirror"]!], rs.x, rs.y) { e in
             e.setBuffer(self.adapt, offset: 0, index: 2)
             if vols.isEmpty { var z = SIMD4<Float>.zero; e.setBytes(&z, length: 16, index: 1) } else { e.setBuffer(self.forge.device.makeBuffer(bytes: vols, length: MemoryLayout<Volume>.stride * vols.count, options: .storageModeShared), offset: 0, index: 1) }
         }

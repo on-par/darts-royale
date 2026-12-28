@@ -10,9 +10,10 @@ SceneKit draws the objects, materials and shadow maps into an HDR image and a de
 |---|---|---|
 | Scene | Physically based materials, sun with cascaded soft shadows, light from the HDR sky | SceneKit, `Materials.swift`, `WorldRenderer.swift` |
 | Sun's view | Every other frame, on High only: depth as the sun sees it, 150 m across, so the next step knows where sunlight reaches | `Pipeline.swift` |
+| Mirror image | On High only: the scene drawn again at half size from under the water, for the one stretch of water that is a mirror this frame | `Pipeline.swift` |
 | Occlusion and contact shadows | Half resolution. Darkens creases, and marches towards the sun for gaps a shadow map misses | `shade` |
 | Light rays | Half resolution. Walks each view ray through the mist and adds up the light it sends back, in sun and in shade | `mist` |
-| Compose | Sky, sea reflections (screen first, then sky), haze that thickens with distance and near the ground, light rays, motion vectors | `compose` |
+| Compose | Sky, water reflections (the mirror image, or else the screen, then sky), haze that thickens with distance and near the ground, light rays, motion vectors | `compose` |
 | Temporal anti-aliasing | Adds up 16 sub-pixel camera offsets, and upscales to the screen | `temporal` |
 | Motion blur | Follows motion vectors. Only moving things smear | `tileMax`, `motionBlur` |
 | Bloom and exposure | Six-level bloom, slow exposure within a narrow range | `bloomDown`, `bloomUp`, `meter` |
@@ -36,6 +37,17 @@ A ray of light is a lit stretch of mist beside a shaded one, so the game needs m
 - **Where the sun reaches:** SceneKit does not share its shadow maps. On iOS a second camera at the sun draws the scene's depth into its own image. The browser version already has shadow maps and uses those.
 - To see the scene without it, launch with `-rays 0`. `-eye "x,y,z,x,y,z"` holds the camera at the first point, looking at the second.
 
+## Water as a mirror
+
+The sea and the camp pond show the world upside down: the pier, the Ferris wheel, cabins, trees and Contenders.
+
+- **How:** the scene is drawn a second time from where a mirror would put the camera, under the surface, with everything below the waterline cut away. Water then looks that picture up at its own place on screen, pushed sideways by its ripples.
+- **One mirror a frame:** `WorldMap.mirror(from:)` picks it. The pond wins within about 90 m of it; elsewhere it is the sea. A map names its pond with `WorldMap.pond`.
+- **iOS:** a third camera (`mirrored`) with its near plane laid along the water (`projection(_:cutAt:)`), because SceneKit has no clip planes. The cut is 2 cm above the surface so the water does not appear in its own reflection.
+- **Web:** the same instances are culled against the mirrored view and drawn with triangle winding reversed. The fragment shader discards what is below the surface.
+- The mirror image has no see-through things, no occlusion pass and no light rays. Where it is empty the water shows the sky as before.
+- `-mirror 0` (iOS) or `gl.fx.mirror = 0` (web) turns it off for comparison.
+
 ## Moving objects
 
 SceneKit cannot output motion per vertex. Anything that moves is listed as a `Mover`: a node with a box around it. Pixels inside the box use that node's motion. Swinging arms and legs therefore use the whole body's motion, not their own.
@@ -47,8 +59,8 @@ SceneKit cannot output motion per vertex. Anything that moves is listed as a `Mo
 
 | Setting | Scene resolution | Leaves out |
 |---|---|---|
-| Battery | 45–67% | Occlusion, contact shadows, motion blur, screen reflections, light rays |
-| Balanced | 50–77% | Screen reflections, light rays |
+| Battery | 45–67% | Occlusion, contact shadows, motion blur, screen reflections, light rays, mirror image |
+| Balanced | 50–77% | Screen reflections, light rays, mirror image |
 | High | 50–87% | Nothing |
 
 Motion blur eases off while aiming. It is off with **Reduce motion**, and has its own switch in Settings.
@@ -56,7 +68,8 @@ Motion blur eases off while aiming. It is off with **Reduce motion**, and has it
 ## Known limits
 
 - The first match after an install can stutter while shaders compile.
-- Only the sea has screen-space reflections. Other surfaces reflect the sky, not nearby objects.
+- Only the sea and the camp pond mirror their surroundings. Other water (the pool, the fountain) and other surfaces reflect the sky, not nearby objects.
+- The mirror image draws the scene again (on iOS a third time, on High). That cost is **not measured on a phone**. The browser version has it on Balanced and High.
 - See-through things, such as the Soak wall, have no motion or depth of their own.
 - Light rays cost a second drawing of the scene on iOS. That cost is **not measured on a phone**, which is why only High has them. The browser version has them on Balanced and High.
 

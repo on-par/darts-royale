@@ -52,6 +52,7 @@ const COMMON = METAL + `
 in vec3 vPos, vNrm, wPos, wNrm; in vec4 vCol; in vec2 vPat; in float vFade; flat in mat3 vTurn; out vec4 o;
 uniform vec3 eye, sun; uniform vec4 tint, feel, extra; uniform float time;      // feel: roughness, metalness, clear coat, normal strength. extra: grain, relief, glass, level
 uniform sampler2D sky, light, map, bumps; uniform highp sampler2DArray detail; uniform highp sampler2DArrayShadow shade; uniform mat4 cast0, cast1; uniform vec3 reachOf; uniform int soft;
+uniform sampler2D mirror; uniform vec4 glassy; uniform float cut;      // glassy: height of the water that is a mirror this frame, 1 for the sea or 2 for the pond, and one pixel of the picture. cut: nothing below this height is drawn
 vec2 skyUV(vec3 d) { return vec2(fract(atan(d.x, -d.z) / 6.28318), 0.5 - asin(clamp(d.y, -1.0, 1.0)) / 3.14159); }
 float dr_hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float dr_noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(dr_hash(i), dr_hash(i + vec2(1.0, 0.0)), f.x), mix(dr_hash(i + vec2(0.0, 1.0)), dr_hash(i + vec2(1.0)), f.x), f.y); }
@@ -87,7 +88,7 @@ vec3 air(vec3 c) {
   vec3 a = 1.0 - exp(-od * vec3(0.75, 1.0, 1.45)); a = mix(a, vec3(1.0), smoothstep(250.0, 840.0, z)); float mu = saturate(dot(dir, sun));
   return mix(c, textureLod(sky, skyUV(normalize(vec3(dir.x, 0.05, dir.z))), 6.0).rgb * 0.92 + vec3(1.0, 0.72, 0.42) * 0.45 * pow(mu, 6.0), a);
 }
-void put(vec3 c, float a) { a *= vFade; o = vec4(air(max(c, 0.0)) * a, a); }
+void put(vec3 c, float a) { if (wPos.y < cut) discard; a *= vFade; o = vec4(air(max(c, 0.0)) * a, a); }
 vec3 bumpy(vec3 n, vec2 uv, vec3 t) {      // a normal map without stored tangents
   vec3 dx = dFdx(wPos), dy = dFdy(wPos); vec2 ux = dFdx(uv), uy = dFdy(uv); vec3 a = cross(dy, n), b = cross(n, dx), T = a * ux.x + b * uy.x, B = a * ux.y + b * uy.y; float k = max(dot(T, T), dot(B, B)); if (k < 1e-20) return n;
   k = inversesqrt(k); return normalize(T * k * t.x + B * k * t.y + n * t.z);
@@ -135,7 +136,11 @@ void main() {
     bend -= on * dot(on, bend); n = normalize(n + vTurn * bend / max(length(vTurn * on), 0.0001));
   }
   if (!gl_FrontFacing && through == 0.0) n = -n;
-  put(lit(c, n, rough, metal, feel.z, through), tint.a);
+  vec3 col = lit(c, n, rough, metal, feel.z, through); float al = tint.a;
+  if (extra.z > 0.5 && glassy.y == 2.0 && abs(wPos.y - glassy.x) < 0.06 && wNrm.y > 0.9) {      // the pond: what stands round it upside down, bent by the ripples
+    float F = 0.04 + 0.96 * pow(1.0 - saturate(normalize(eye - wPos).y), 5.0); vec4 m = texture(mirror, gl_FragCoord.xy * glassy.zw + n.xz * 0.05); F = min(F * 1.25 + 0.06, 1.0) * m.a; col = mix(col, min(m.rgb, 5.0), F); al = mix(al, 1.0, F);
+  }
+  put(col, al);
 }`,
   ground: `
 void main() {
@@ -155,7 +160,9 @@ void main() {
   vec2 p = wPos.xz; float shore = smoothstep(148.0, 128.0, p.y) * step(-160.0, p.x) * step(p.x, 160.0), foam = smoothstep(0.72, 1.0, sin(p.y * 0.8 + time * 0.8 + sin(p.x * 0.25) * 1.5) * 0.5 + 0.5) * shore;
   vec3 c = mix(mix(tint.rgb, vec3(0.16, 0.66, 0.68), shore), vec3(0.95), foam * 0.7), up = vec3(0.0, 1.0, 0.0); c = lit(c, up, 0.9, 0.0, 0.0, 0.0);
   vec3 dir = normalize(wPos - eye); float z = distance(wPos, eye); vec2 g = waves(p, time) * 0.045 / (1.0 + z * 0.018); vec3 n = normalize(vec3(-g.x, 1.0, -g.y)), r = reflect(dir, n); r.y = abs(r.y);
-  float F = 0.02 + 0.98 * pow(1.0 - saturate(dot(-dir, n)), 5.0); F *= 1.0 / (1.0 + z * 0.004); vec3 R = min(textureLod(sky, skyUV(normalize(r + vec3(0.0, 0.02, 0.0))), 1.5).rgb, 5.0); c = c * (1.0 - F) + R * F;
+  float F = 0.02 + 0.98 * pow(1.0 - saturate(dot(-dir, n)), 5.0); F *= 1.0 / (1.0 + z * 0.004); vec3 R = min(textureLod(sky, skyUV(normalize(r + vec3(0.0, 0.02, 0.0))), 1.5).rgb, 5.0);
+  c = c * (1.0 - F) + R * F;
+  if (glassy.y == 1.0) { vec4 m = texture(mirror, gl_FragCoord.xy * glassy.zw + n.xz * 0.25); c = mix(c, min(m.rgb, 5.0), m.a * min(F * 1.6 + 0.2, 0.85)); }      // the pier and the town upside down, pushed about by the waves
   c += vec3(1.0, 0.9, 0.74) * pow(saturate(dot(r, sun)), 420.0) * 22.0 * (F * 4.0 + 0.1); put(c, 1.0);
 }`,
   soak: `
@@ -228,7 +235,7 @@ void main() {
   o = vec4((vec3(1.0, 0.90, 0.72) * 1.9 * ph * s.x + around * 0.22 * s.y) * power, mix(1.0, s.z, saturate(power)));
 }`;
 
-export const QUALITY = [{ scale: 0.6, shadow: 1024, reach: [9, 34], soft: 0, samples: 0, bloom: 3, shafts: 0 }, { scale: 0.8, shadow: 1536, reach: [11, 48], soft: 5, samples: 2, bloom: 4, shafts: 16 }, { scale: 1, shadow: 2048, reach: [12, 60], soft: 9, samples: 4, bloom: 5, shafts: 32 }];
+export const QUALITY = [{ scale: 0.6, shadow: 1024, reach: [9, 34], soft: 0, samples: 0, bloom: 3, shafts: 0, mirror: 0 }, { scale: 0.8, shadow: 1536, reach: [11, 48], soft: 5, samples: 2, bloom: 4, shafts: 16, mirror: 0.5 }, { scale: 1, shadow: 2048, reach: [12, 60], soft: 9, samples: 4, bloom: 5, shafts: 32, mirror: 0.5 }];
 
 export class Renderer {
   constructor(canvas) {
@@ -236,7 +243,7 @@ export class Renderer {
     if (!gl) throw new Error('This browser has no WebGL 2.'); this.canvas = canvas;
     if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('This graphics card cannot draw in high dynamic range.');
     this.aniso = gl.getExtension('EXT_texture_filter_anisotropic'); this.slow = /SwiftShader|llvmpipe|Software/i.test(gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER));
-    const l = Math.hypot(...SUN); this.sun = SUN.map(x => x / l); this.meshes = new Map(); this.mats = []; this.images = new Map(); this.drawings = new Map(); this.quality = 2; this.zoom = 1; this.stats = {}; this.fx = { shafts: 1, wear: 1 };      // strengths, so one effect can be turned down or off
+    const l = Math.hypot(...SUN); this.sun = SUN.map(x => x / l); this.meshes = new Map(); this.mats = []; this.images = new Map(); this.drawings = new Map(); this.quality = 2; this.zoom = 1; this.stats = {}; this.fx = { shafts: 1, wear: 1, mirror: 1 };      // strengths, so one effect can be turned down or off
     // Programs compile side by side while the sky is painted
     const tiles = `const vec2 tiles[${TILES.length}] = vec2[${TILES.length}](${TILES.map(t => `vec2(${t[0].toFixed(4)}, ${t[1].toFixed(4)})`)});`, make = (k, d = '') => { const defs = (SKINNED.has(k) ? '#define SKIN\n' : '') + (k === 'foliage' ? '#define SWAY\n#define LEAFY\n' : '') + d; return compile(gl, vertex(defs), V + 'precision highp sampler2DArray;\n' + defs + COMMON + tiles + FRAGMENTS[k], k); };
     this.pending = Object.fromEntries(LOOKS.map(k => [k, make(k)])); this.pending.skin = make('person', '#define SKINTONE\n');
@@ -287,7 +294,7 @@ export class Renderer {
   resize() {
     const gl = this.gl, q = QUALITY[this.quality], dpr = Math.min(devicePixelRatio || 1, 2), W = Math.max(1, Math.round(this.canvas.clientWidth * dpr)), H = Math.max(1, Math.round(this.canvas.clientHeight * dpr));
     const s = q.scale * this.zoom, w = Math.max(2, Math.round(W * s)), h = Math.max(2, Math.round(H * s)), key = `${W} ${H} ${w} ${h} ${this.quality}`; if (key === this.key) return; this.key = key; if (this.canvas.width !== W || this.canvas.height !== H) { this.canvas.width = W; this.canvas.height = H; }
-    const t = this.targets; if (t) { gl.deleteFramebuffer(t.scene); gl.deleteRenderbuffer(t.color); gl.deleteRenderbuffer(t.depth); for (const l of [t.flat, t.far, t.air, ...t.chain]) { gl.deleteFramebuffer(l.f); gl.deleteTexture(l.t); } }
+    const t = this.targets; if (t) { gl.deleteFramebuffer(t.scene); gl.deleteRenderbuffer(t.color); gl.deleteRenderbuffer(t.depth); for (const l of [t.flat, t.far, t.air, ...t.chain, ...(t.mirror ? [t.mirror] : [])]) { gl.deleteFramebuffer(l.f); gl.deleteTexture(l.t); } if (t.mirror) gl.deleteRenderbuffer(t.mirror.d); }
     const layer = (w, h, f) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, f, w, h); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); const b = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, b); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); return { t, f: b, w, h }; };
     const F = gl.RGBA16F, max = Math.min(q.samples, gl.getInternalformatParameter(gl.RENDERBUFFER, F, gl.SAMPLES)[0] ?? 0), scene = gl.createFramebuffer(), color = gl.createRenderbuffer(), depth = gl.createRenderbuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, scene); gl.bindRenderbuffer(gl.RENDERBUFFER, color); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, max, F, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color);
@@ -297,6 +304,8 @@ export class Renderer {
     const far = { t: gl.createTexture(), f: gl.createFramebuffer(), w, h }; gl.bindTexture(gl.TEXTURE_2D, far.t); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT32F, w, h); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     gl.bindFramebuffer(gl.FRAMEBUFFER, far.f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, far.t, 0); gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
     this.targets = { scene, color, depth, flat: layer(w, h, F), far, air: layer(Math.max(2, w >> 1), Math.max(2, h >> 1), F), chain, w, h };
+    // The world upside down, for water to show. Smaller than the screen: ripples hide the difference
+    if (q.mirror > 0) { const m = this.targets.mirror = layer(Math.max(2, Math.round(w * q.mirror)), Math.max(2, Math.round(h * q.mirror)), F); m.d = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, m.d); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, m.w, m.h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, m.d); }
     if (this.shadowSize !== q.shadow) { this.shadowSize = q.shadow; if (this.shadow) gl.deleteTexture(this.shadow); this.shadow = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.shadow); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.DEPTH_COMPONENT32F, q.shadow, q.shadow, 2);
       for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL]]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, k, v); this.shadowFBO ??= gl.createFramebuffer(); }
   }
@@ -317,19 +326,27 @@ export class Renderer {
     // Sort into batches. A batch is one mesh part in one material; its instances share a draw call.
     const main = new Map(), casts = [new Map(), new Map()], clear = [];
     const add = (map, key, mesh, part, mat, i, dist) => { let b = map.get(key); if (!b) map.set(key, b = { mesh, part, mat, list: [], dist }); b.list.push(i); if (dist < b.dist) b.dist = dist; };
+    /// The ball an instance fits in: centre and radius
+    const ball = i => { const o = i * 6, f = i * 13; if (ints[o + 4] >= 0) return [floats[f + 3], floats[f + 7] + 0.9, floats[f + 11], 1.8]; const mesh = this.meshes.get(ints[o]), m = mesh.mid;
+      return [floats[f] * m[0] + floats[f + 1] * m[1] + floats[f + 2] * m[2] + floats[f + 3], floats[f + 4] * m[0] + floats[f + 5] * m[1] + floats[f + 6] * m[2] + floats[f + 7], floats[f + 8] * m[0] + floats[f + 9] * m[1] + floats[f + 10] * m[2] + floats[f + 11],
+        mesh.r * Math.sqrt(Math.max(floats[f] ** 2 + floats[f + 4] ** 2 + floats[f + 8] ** 2, floats[f + 1] ** 2 + floats[f + 5] ** 2 + floats[f + 9] ** 2, floats[f + 2] ** 2 + floats[f + 6] ** 2 + floats[f + 10] ** 2))]; };
     for (let i = 0; i < n; i++) {
       const o = i * 6, f = i * 13, mesh = this.meshes.get(ints[o]), part = ints[o + 1], mat = this.mats[ints[o + 2]]; if (!mesh?.parts[part] || !mat) continue;
-      let cx, cy, cz, r; const skin = ints[o + 4];
-      if (skin >= 0) { cx = floats[f + 3]; cy = floats[f + 7] + 0.9; cz = floats[f + 11]; r = 1.8; }
-      else { const m = mesh.mid; cx = floats[f] * m[0] + floats[f + 1] * m[1] + floats[f + 2] * m[2] + floats[f + 3]; cy = floats[f + 4] * m[0] + floats[f + 5] * m[1] + floats[f + 6] * m[2] + floats[f + 7]; cz = floats[f + 8] * m[0] + floats[f + 9] * m[1] + floats[f + 10] * m[2] + floats[f + 11];
-        r = mesh.r * Math.sqrt(Math.max(floats[f] ** 2 + floats[f + 4] ** 2 + floats[f + 8] ** 2, floats[f + 1] ** 2 + floats[f + 5] ** 2 + floats[f + 9] ** 2, floats[f + 2] ** 2 + floats[f + 6] ** 2 + floats[f + 10] ** 2)); }
+      const [cx, cy, cz, r] = ball(i);
       const key = ints[o] * 262144 + part * 65536 + mat.id, dist = Math.hypot(cx - px, cy - py, cz - pz) - r;
       if ((ints[o + 3] & 1) && !mat.clear && dist < Q.reach[1] * 2.4) for (let c = 0; c < 2; c++) { const b = boxes[c]; if (Math.abs(cx * sx[0] + cy * sx[1] + cz * sx[2] - b.u) < b.r + r && Math.abs(cx * sy[0] + cy * sy[1] + cz * sy[2] - b.v) < b.r + r && (c || dist < b.r * 1.7)) add(casts[c], key, mesh, part, mat, i, dist); }
       if (planes.some(p => p[0] * cx + p[1] * cy + p[2] * cz + p[3] < -r)) continue;
       if (mat.clear || floats[f + 12] < 0.999) clear.push({ mesh, part, mat, list: [i], dist, order: ints[o + 5] }); else add(main, key, mesh, part, mat, i, dist);
     }
     const front = [...main.values()].sort((a, b) => a.dist - b.dist); clear.sort((a, b) => a.order - b.order || b.dist - a.dist);
-    const groups = [...casts.map(m => [...m.values()].sort((a, b) => (a.mat.cast < b.mat.cast ? -1 : a.mat.cast > b.mat.cast ? 1 : 0))), front, clear]; let count = 0; for (const g of groups) for (const b of g) count += b.list.length;
+    // Water shows the world upside down. One stretch of water a frame gets a true mirror image: everything solid above it, drawn again from under the surface
+    const level = cam[14], kind = cam[15], wet = !!T.mirror && this.fx.mirror > 0 && kind > 0 && (kind === 2 || front.some(b => b.mat.look === 'sea')), under = new Map(), mvp = wet ? mul(vp, [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 2 * level, 0, 1]) : null;
+    if (wet) { const cutoff = frustum(mvp), ey = 2 * level - py;
+      for (let i = 0; i < n; i++) { const o = i * 6, f = i * 13, mesh = this.meshes.get(ints[o]), part = ints[o + 1], mat = this.mats[ints[o + 2]]; if (!mesh?.parts[part] || !mat || mat.clear || mat.look === 'sea' || floats[f + 12] < 0.999) continue;
+        const [cx, cy, cz, r] = ball(i), dist = Math.hypot(cx - px, cy - ey, cz - pz) - r; if (cy + r < level || dist > 240 || cutoff.some(p => p[0] * cx + p[1] * cy + p[2] * cz + p[3] < -r)) continue;
+        add(under, ints[o] * 262144 + part * 65536 + mat.id, mesh, part, mat, i, dist); } }
+    const below = [...under.values()].sort((a, b) => a.dist - b.dist);
+    const groups = [...casts.map(m => [...m.values()].sort((a, b) => (a.mat.cast < b.mat.cast ? -1 : a.mat.cast > b.mat.cast ? 1 : 0))), front, clear, below]; let count = 0; for (const g of groups) for (const b of g) count += b.list.length;
     if (!this.inst || this.inst.length < count * 16) this.inst = new Float32Array(Math.max(4096, count * 2) * 16); const I = this.inst; let at = 0;
     for (const g of groups) for (const b of g) { b.at = at; for (const i of b.list) { const f = i * 13, o = at * 16; for (let c = 0; c < 13; c++) I[o + c] = floats[f + c]; I[o + 13] = ints[i * 6 + 4]; at++; } }
     gl.bindBuffer(gl.ARRAY_BUFFER, this.instances); gl.bufferData(gl.ARRAY_BUFFER, I.subarray(0, Math.max(16, at * 16)), gl.STREAM_DRAW);
@@ -345,12 +362,16 @@ export class Renderer {
     }
     gl.disable(gl.POLYGON_OFFSET_FILL);
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, T.scene); gl.viewport(0, 0, T.w, T.h); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    tex(1, gl.TEXTURE_2D, this.sky); tex(2, gl.TEXTURE_2D, this.light); tex(3, gl.TEXTURE_2D_ARRAY, this.detail); tex(4, gl.TEXTURE_2D_ARRAY, this.shadow); const half = m => mul([0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0.5, 0, 0.5, 0.5, 0.5, 1], m), c0 = half(boxes[0].m), c1 = half(boxes[1].m), ready = new Set(); let on = null, last = null;
+    tex(1, gl.TEXTURE_2D, this.sky); tex(2, gl.TEXTURE_2D, this.light); tex(3, gl.TEXTURE_2D_ARRAY, this.detail); tex(4, gl.TEXTURE_2D_ARRAY, this.shadow); const half = m => mul([0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0.5, 0, 0.5, 0.5, 0.5, 1], m), c0 = half(boxes[0].m), c1 = half(boxes[1].m), ready = new Set(); let on = null, last = null, shot = { vp, y: py, cut: -1e9, kind: wet ? kind : 0 };
     const use = m => {
-      if (on !== m.prog) { on = m.prog; const { p, u } = this.prog[on]; gl.useProgram(p); if (!ready.has(on)) { ready.add(on); gl.uniformMatrix4fv(u.viewProj, false, vp); gl.uniform1f(u.time, time); gl.uniform3f(u.eye, px, py, pz); gl.uniform3f(u.sun, ...s); gl.uniformMatrix4fv(u.cast0, false, c0); gl.uniformMatrix4fv(u.cast1, false, c1); gl.uniform3f(u.reachOf, Q.reach[0], Q.reach[1] * 1.6, 0); gl.uniform1i(u.soft, Q.soft); gl.uniform1f(u.wear, this.fx.wear); for (const [k, i] of [['bones', 0], ['sky', 1], ['light', 2], ['detail', 3], ['shade', 4], ['map', 5], ['bumps', 6]]) gl.uniform1i(u[k], i); } }
+      if (on !== m.prog) { on = m.prog; const { p, u } = this.prog[on]; gl.useProgram(p); if (!ready.has(on)) { ready.add(on); gl.uniformMatrix4fv(u.viewProj, false, shot.vp); gl.uniform1f(u.time, time); gl.uniform3f(u.eye, px, shot.y, pz); gl.uniform1f(u.cut, shot.cut); gl.uniform4f(u.glassy, level, shot.kind, 1 / T.w, 1 / T.h); gl.uniform3f(u.sun, ...s); gl.uniformMatrix4fv(u.cast0, false, c0); gl.uniformMatrix4fv(u.cast1, false, c1); gl.uniform3f(u.reachOf, Q.reach[0], Q.reach[1] * 1.6, 0); gl.uniform1i(u.soft, Q.soft); gl.uniform1f(u.wear, this.fx.wear); for (const [k, i] of [['bones', 0], ['sky', 1], ['light', 2], ['detail', 3], ['shade', 4], ['map', 5], ['bumps', 6], ['mirror', 8]]) gl.uniform1i(u[k], i); } }
       if (last !== m) { last = m; const u = this.prog[on].u; gl.uniform4f(u.tint, ...m.tint); gl.uniform4f(u.feel, ...m.feel); gl.uniform4f(u.extra, ...m.extra); if (u.map) tex(5, gl.TEXTURE_2D, m.map ?? this.white); if (u.bumps) tex(6, gl.TEXTURE_2D, m.bumps ?? this.flatN); m.both ? gl.disable(gl.CULL_FACE) : gl.enable(gl.CULL_FACE); }
     };
+    if (wet) { // mirrored, so every triangle winds the other way
+      const main = shot; shot = { vp: mvp, y: 2 * level - py, cut: level - 0.03, kind: 0 }; tex(8, gl.TEXTURE_2D, this.white); gl.bindFramebuffer(gl.FRAMEBUFFER, T.mirror.f); gl.viewport(0, 0, T.mirror.w, T.mirror.h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.frontFace(gl.CW); for (const b of below) { use(b.mat); go(b); } gl.frontFace(gl.CCW); shot = main; ready.clear(); on = last = null;
+    }
+    tex(8, gl.TEXTURE_2D, wet ? T.mirror.t : this.white); gl.bindFramebuffer(gl.FRAMEBUFFER, T.scene); gl.viewport(0, 0, T.w, T.h); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     for (const b of front) { use(b.mat); go(b); }
     // Sky behind everything solid, then whatever you can see through
     gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.bindVertexArray(this.vaoEmpty ??= gl.createVertexArray()); const bk = this.prog.back; gl.useProgram(bk.p); gl.uniform1i(bk.u.sky, 1); gl.uniform3f(bk.u.f, -B[0], -B[1], -B[2]); gl.uniform3f(bk.u.r, R[0] * a / k, R[1] * a / k, R[2] * a / k); gl.uniform3f(bk.u.u, U[0] / k, U[1] / k, U[2] / k); gl.uniform3f(bk.u.sun, ...s); gl.drawArrays(gl.TRIANGLES, 0, 3); on = last = null;

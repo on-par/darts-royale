@@ -12,4 +12,8 @@ protocol PipelineSource: AnyObject {
     var shutter: Float { get }
     /// Where mist pools, as `WorldMap.mist` gives it. Zero when there is none.
     var mist: SIMD4<Float> { get }
+    /// The pond that can be a mirror, as `WorldMap.pond` gives it. Zero when there is none.
+    var pond: SIMD4<Float> { get }
+    /// Which water is the mirror for a camera at `p`, as `WorldMap.mirror(from:)` gives it.
+    func mirror(from p: V3) -> SIMD2<Float>
 }
