@@ -107,7 +107,7 @@ final class WorldRenderer {
     }
 
     private func buildSea() {
-        guard map.extent > 100 else { return }
+        guard map.hasSea else { return }
         let g = SCNPlane(width: 1600, height: 1600), mat = SCNMaterial()
         mat.lightingModel = .physicallyBased; mat.diffuse.contents = UIColor(red: 0.05, green: 0.42, blue: 0.55, alpha: 1)
         mat.roughness.contents = 0.9; mat.metalness.contents = 0.0     // Post.metal adds the mirror; this is only the colour of the water
@@ -118,7 +118,7 @@ final class WorldRenderer {
         _surface.diffuse.rgb = mix(mix(_surface.diffuse.rgb, float3(0.16, 0.66, 0.68), shore), float3(0.95), foam * 0.7);
         """]
         g.materials = [mat]
-        let n = SCNNode(geometry: g); n.simdEulerAngles.x = -.pi / 2; n.simdPosition = V3(0, -0.95, 128 + 800); n.castsShadow = false
+        let n = SCNNode(geometry: g); n.simdEulerAngles.x = -.pi / 2; n.simdPosition = V3(0, WorldMap.seaLevel, 128 + 800); n.castsShadow = false
         root.addChildNode(n)
         // Open water all the way round, so from the air the island ends in haze and never in a straight edge
         let far = SCNPlane(width: 3600, height: 3600), fm = SCNMaterial()
@@ -188,7 +188,7 @@ final class WorldRenderer {
     }
 
     var movers: [Mover] { wheel.map { w in [Mover(w, .zero, V3(12, 12, 1.7))] } ?? [] }
-    var hasSea: Bool { map.extent > 100 }
+    var hasSea: Bool { map.hasSea }
 
     /// The town keeps its own time, so nothing jumps between the menu and a match, or leaps ahead after a slow frame.
     /// Two screens can overlap for a moment while one replaces the other; only the one that holds the town turns it.

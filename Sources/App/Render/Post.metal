@@ -12,10 +12,11 @@ struct FrameU {
     float4 cam;         // position, exposure
     float4 sun;         // direction to the sun in view space, blur strength
     float4 sunW;        // direction to the sun in world space, reset flag
-    uint4 opt;          // quality, moving volume count, has sea, unused
+    uint4 opt;          // quality, moving volume count, has sea, which water has a mirror image this frame (1 the sea, 2 the pond)
     float4x4 toSun;     // world to the sun's depth image: x and y across it, z its depth
     float4 mist;        // where mist pools: x, height of the ground, z, reach
     float4 fog;         // strength of the light rays (0 is off), steps, how far the sun's depth image reaches
+    float4 pond;        // the pond that can be a mirror: x, height of its surface (or of the sea when that is the mirror), z, half its width
 };
 struct Volume { float4x4 toLocal, toPrev; float4 ext; };       // world to local box; world now to world last frame
 
@@ -98,8 +99,14 @@ static float2 waves(float2 p, float t) {
     return d;
 }
 
+/// Where pixel `px` finds itself in the mirror image, which is half the size and upside down. `bend` is the ripple, in screens.
+static float2 mirrorUV(float2 px, float2 bend, constant FrameU &u, texture2d<float> mirror) {
+    float2 uv = px / u.size.xy + bend; uv.y = 1.0 - uv.y; float2 used = floor((u.size.xy + 1.0) * 0.5), full = float2(mirror.get_width(), mirror.get_height());
+    return clamp(uv * used, float2(0.5), used - 0.5) / full;
+}
+
 kernel void compose(texture2d<float> col [[texture(0)]], depth2d<float> dep [[texture(1)]], texture2d<float> sh [[texture(2)]], texture2d<float> sky [[texture(3)]],
-                    texture2d<float, access::write> out [[texture(4)]], texture2d<float, access::write> vel [[texture(5)]], texture2d<float> air [[texture(6)]],
+                    texture2d<float, access::write> out [[texture(4)]], texture2d<float, access::write> vel [[texture(5)]], texture2d<float> air [[texture(6)]], texture2d<float> mirror [[texture(7)]],
                     constant FrameU &u [[buffer(0)]], constant Volume *vol [[buffer(1)]], constant float &adapt [[buffer(2)]], uint2 id [[thread_position_in_grid]]) {
     float2 px = float2(id) + 0.5; float4 c4 = col.read(id); float3 c = max(c4.rgb, 0.0); float d = dep.read(id); bool far = d <= 0; float z = far ? 5e4 : dist(d, u);
     float3 v = viewAt(px, z, u), w = (u.viewToWorld * float4(v, 1)).xyz, dir = normalize(w - u.cam.xyz);
@@ -114,7 +121,7 @@ kernel void compose(texture2d<float> col [[texture(0)]], depth2d<float> dep [[te
         if (u.opt.z && w.z > 124 && abs(w.y + 0.95) < 0.22) { // the sea mirrors whatever is on screen, and the sky elsewhere
             float2 g = waves(w.xz, u.clip.z) * 0.045 / (1.0 + z * 0.018); float3 n = normalize(float3(-g.x, 1, -g.y)), r = reflect(dir, n); r.y = abs(r.y);
             float F = 0.02 + 0.98 * pow(1.0 - saturate(dot(-dir, n)), 5.0); F *= 1.0 / (1.0 + z * 0.004); float3 R = min(sky.sample(skyS, skyUV(normalize(r + float3(0, 0.02, 0))), level(1.5)).rgb, 5.0);
-            if (u.opt.x > 1 && z < 160) {
+            if (u.opt.x > 1 && z < 160 && u.opt.w != 1) {      // without a mirror image, the sea can still show what is on screen
                 float3 rv = (u.worldToView * float4(r, 0)).xyz; float st = 0.35 + z * 0.02, t = st * (0.5 + ign(px, u.clip.w));
                 for (int i = 0; i < 26; i++) {
                     float3 q = v + rv * t; if (q.z > -0.1) break; float2 s = toPx(q, u); if (any(s < 1) || any(s > u.size.xy - 1)) break;
@@ -123,7 +130,14 @@ kernel void compose(texture2d<float> col [[texture(0)]], depth2d<float> dep [[te
                     t += st; st *= 1.13;
                 }
             }
-            c = c * (1.0 - F) + R * F; float glint = pow(saturate(dot(r, u.sunW.xyz)), 420.0) * 22.0; c += float3(1, 0.9, 0.74) * glint * (F * 4.0 + 0.1);
+            c = c * (1.0 - F) + R * F;
+            if (u.opt.w == 1) { float4 m = mirror.sample(lin, mirrorUV(px, n.xz * 0.25, u, mirror)); c = mix(c, min(m.rgb, 5.0), saturate(m.a) * min(F * 1.6 + 0.2, 0.85)); }      // the pier and the town upside down, pushed about by the waves
+            float glint = pow(saturate(dot(r, u.sunW.xyz)), 420.0) * 22.0; c += float3(1, 0.9, 0.74) * glint * (F * 4.0 + 0.1);
+        }
+        float3 hit = u.cam.xyz + dir * ((u.pond.y - u.cam.y) / min(dir.y, -1e-4));      // where this pixel's line of sight meets the pond's surface. The water is see-through and leaves no depth of its own
+        if (u.opt.w == 2 && dir.y < 0 && w.y < u.pond.y + 0.02 && all(abs(hit.xz - u.pond.xz) < u.pond.w)) {      // the pond: what stands round it upside down, bent by the ripples
+            float2 q = hit.xz * 1.7; float t = u.clip.z; float2 rip = 0.05 * float2(sin(q.x * 2.0 + t * 1.7) + sin(q.y * 3.1 - t * 1.3), cos(q.y * 2.4 + t * 1.5));
+            float F = 0.04 + 0.96 * pow(1.0 - saturate(-dir.y), 5.0); float4 m = mirror.sample(lin, mirrorUV(px, rip * 0.05, u, mirror)); c = mix(c, min(m.rgb, 5.0), min(F * 1.25 + 0.06, 1.0) * saturate(m.a));
         }
         // Air: thicker near the ground, blue looking away from the sun and golden towards it
         float h0 = max(u.cam.y, 0.0), dy = dir.y * z, H = 45.0, od = 0.00125 * exp(-h0 / H) * (abs(dy) > 0.01 ? H / dy * (1.0 - exp(-dy / H)) : 1.0) * max(0.0, z - 12.0);

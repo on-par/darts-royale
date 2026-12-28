@@ -374,7 +374,7 @@ enum Maps {
         // Dock and canoes
         b.block(-34, -0.35, -114, 2.6, 0.6, 14, RGB(0xB98B5A), .planks)
         for (i, x) in ([-44, -42, -26] as [Float]).enumerated() { b.block(x, m.ground(x, -109), -109, 0.9, 0.5, 4, [RGB(0xE4572E), RGB(0x2D7DD2), RGB(0xEEB902)][i], .plain, .gloss, bevel: 0.2) }
-        b.deco(.box, V3(-34, -0.55, -128), V3(38, 0.06, 38), RGB(0x3E9CBF), .glass)
+        b.deco(.box, V3(-34, -0.55, -128), V3(38, 0.06, 38), RGB(0x3E9CBF), .glass); m.pond = SIMD4(-34, -0.52, -128, 19)
         // Archery butts
         for i in 0..<4 {
             let x = 58 + Float(i) * 4, y = m.ground(x, -130)

@@ -67,6 +67,17 @@ final class WorldMap {
     var places: [Place] = []
     /// Where mist pools: x and z of its middle, the height of the ground under it, and how far out it reaches.
     var mist: SIMD4<Float>?
+    /// A pond flat enough to mirror: x and z of its middle, the height of its surface, and half its width.
+    var pond: SIMD4<Float>?
+    static let seaLevel: Float = -0.95
+    /// Only maps this large have the sea round them.
+    var hasSea: Bool { extent > 100 }
+    /// The one stretch of water that is drawn as a mirror for a camera at `p`: its height, and 1 for the sea, 2 for the pond, 0 for none.
+    /// One mirror a frame is all the budget allows, and the pond is the one you are looking at when you stand near it.
+    func mirror(from p: V3) -> SIMD2<Float> {
+        if let w = pond, simd_length(V2(p.x - w.x, p.z - w.z)) < w.w + 70, p.y > w.y { return SIMD2(w.y, 2) }
+        return hasSea && p.y > Self.seaLevel ? SIMD2(Self.seaLevel, 1) : .zero
+    }
     var trampolines: [V3] = []
     var cannons: [(pos: V3, vel: V3)] = []
     var stations: [Station] = []

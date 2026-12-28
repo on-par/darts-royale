@@ -65,8 +65,8 @@ enum Game {
         } else if let s = stage { s.frame(SCNSceneRenderer(), at: now); cam = s.cam; scene = s.scene } else { return }
         WebGL.draw(scene)
         let p = cam.simdPosition, q = cam.simdOrientation.vector, c = cam.camera!
-        let sea = session?.hasSea ?? true, mist = session?.mist ?? stage?.mist ?? .zero
-        view = [p.x, p.y, p.z, q.x, q.y, q.z, q.w, Float(c.fieldOfView), Float(c.zNear), sea ? 1 : 0, mist.x, mist.y, mist.z, mist.w, 0, 0]
+        let sea = session?.hasSea ?? true, mist = session?.mist ?? stage?.mist ?? .zero, glass = session?.mirror(from: p) ?? stage?.mirror(from: p) ?? .zero
+        view = [p.x, p.y, p.z, q.x, q.y, q.z, q.w, Float(c.fieldOfView), Float(c.zNear), sea ? 1 : 0, mist.x, mist.y, mist.z, mist.w, glass.x, glass.y]
     }
 
     // MARK: What the page shows

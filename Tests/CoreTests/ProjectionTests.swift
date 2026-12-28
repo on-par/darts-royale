@@ -26,4 +26,24 @@ final class ProjectionTests: XCTestCase {
             XCTAssertEqual(near * far / (d * (far - near) + near), metres, accuracy: metres * 0.01)
         }
     }
+
+    /// The mirror camera must cut the world off at the waterline and leave where things land on screen alone.
+    func testMirrorCameraCutsAtTheWaterline() {
+        let p = projection(p00: 1.2, p11: 1.7, near: 0.05, far: 900), eye = float4x4(SIMD4(1, 0, 0, 0), SIMD4(0, 0.8, -0.6, 0), SIMD4(0, 0.6, 0.8, 0), SIMD4(3, 4, 5, 1)), height: Float = -0.5      // the camera looks down at the water
+        let twin = mirrored(eye, height: height), view = twin.inverse
+        XCTAssertEqual(simd_determinant(twin), 1, accuracy: 1e-4)                    // still an ordinary camera
+        XCTAssertEqual(twin.columns.3.y, 2 * height - 4, accuracy: 1e-5)
+        let plane = view.inverse.transpose * SIMD4<Float>(0, 1, 0, -height), cut = projection(p, cutAt: plane)
+        for w in [V3(3, height, -20), V3(-12, height, -60), V3(8, 6, -40), V3(0, -3, -30)] {
+            let v = view * SIMD4(w, 1), a = p * v, b = cut * v
+            XCTAssertEqual(a.x / a.w, b.x / b.w, accuracy: 1e-4); XCTAssertEqual(a.y / a.w, b.y / b.w, accuracy: 1e-4)
+            if w.y == height { XCTAssertEqual(b.z, 0, accuracy: 1e-3) } else { XCTAssertEqual(b.z > 0, w.y > height) }
+        }
+    }
+    func testOneMirrorAtATime() {
+        let m = Maps.marlowPoint(), pond = m.pond!
+        XCTAssertEqual(m.mirror(from: V3(pond.x + 10, 2, pond.z)), SIMD2(pond.y, 2))
+        XCTAssertEqual(m.mirror(from: V3(0, 2, 120)), SIMD2(WorldMap.seaLevel, 1))
+        XCTAssertEqual(m.mirror(from: V3(0, -3, 120)), .zero)
+    }
 }
