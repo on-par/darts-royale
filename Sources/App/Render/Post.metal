@@ -1,8 +1,8 @@
 #include <metal_stdlib>
 using namespace metal;
 
-// Frame order: SceneKit draws HDR colour + depth -> shade (occlusion, contact shadows) -> compose (sky, sea reflections,
-// atmosphere, velocity) -> temporal resolve and upscale -> motion blur -> bloom -> tone map.
+// Frame order: SceneKit draws HDR colour + depth, and now and then depth as the sun sees it -> shade (occlusion, contact shadows) -> mist (sunlight in the air)
+// -> compose (sky, sea reflections, atmosphere, light rays, velocity) -> temporal resolve and upscale -> motion blur -> bloom -> tone map.
 
 struct FrameU {
     float4x4 viewToWorld, prevViewProj, worldToView;
@@ -13,6 +13,9 @@ struct FrameU {
     float4 sun;         // direction to the sun in view space, blur strength
     float4 sunW;        // direction to the sun in world space, reset flag
     uint4 opt;          // quality, moving volume count, has sea, unused
+    float4x4 toSun;     // world to the sun's depth image: x and y across it, z its depth
+    float4 mist;        // where mist pools: x, height of the ground, z, reach
+    float4 fog;         // strength of the light rays (0 is off), steps, how far the sun's depth image reaches
 };
 struct Volume { float4x4 toLocal, toPrev; float4 ext; };       // world to local box; world now to world last frame
 
@@ -66,6 +69,29 @@ kernel void shade(depth2d<float> dep [[texture(0)]], texture2d<float, access::wr
     out.write(float4(ao, con, z, 1), id);
 }
 
+static float h31(float3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+static float drift(float3 p) {
+    float3 i = floor(p), k = fract(p); k = k * k * (3.0 - 2.0 * k);
+    return mix(mix(mix(h31(i), h31(i + float3(1, 0, 0)), k.x), mix(h31(i + float3(0, 1, 0)), h31(i + float3(1, 1, 0)), k.x), k.y),
+               mix(mix(h31(i + float3(0, 0, 1)), h31(i + float3(1, 0, 1)), k.x), mix(h31(i + float3(0, 1, 1)), h31(i + float3(1, 1, 1)), k.x), k.y), k.z);
+}
+/// Half resolution. Walks each view ray through the sun's depth image and the mist. r: light the mist sends back where the sun reaches it, g: the same in sun or shade,
+/// b: how much of the scene still shows through, a: distance. A ray of light is a lit stretch of mist beside a shaded one.
+kernel void mist(depth2d<float> dep [[texture(0)]], depth2d<float> sun [[texture(1)]], texture2d<float, access::write> out [[texture(2)]], constant FrameU &u [[buffer(0)]], uint2 id [[thread_position_in_grid]]) {
+    uint2 p = min(id * 2, uint2(u.size.xy) - 1); float d = dep.read(p), z = d <= 0 ? 1e5 : dist(d, u);
+    float3 v = viewAt(float2(p) + 0.5, 1.0, u), dir = (u.viewToWorld * float4(normalize(v), 0)).xyz; float far = min(z * length(v), 190.0), n = u.fog.y, T = 1, lit = 0, dim = 0, thin = 0, t0 = 0, j = ign(float2(id), u.clip.w);
+    float2 sz = float2(sun.get_width(), sun.get_height());
+    for (int i = 0; i < int(n); i++) {
+        float x1 = (float(i) + 1.0) / n, t1 = far * x1 * (0.35 + 0.65 * x1), st = t1 - t0, t = t0 + st * j; t0 = t1; float3 w = u.cam.xyz + dir * t; float vis = 1;
+        if (t < u.fog.z) { float3 s = (u.toSun * float4(w, 1)).xyz; if (all(s > 0.004) && all(s < 0.996)) vis = mix(s.z + 0.0005 >= sun.read(uint2(s.xy * sz)) ? 1.0 : 0.0, 1.0, smoothstep(u.fog.z * 0.8, u.fog.z, t)); }
+        // Thin air everywhere shows a beam only faintly. The mist pools in one hollow, lies low, drifts, and swallows the far end of each ray
+        thin += vis * exp(-max(w.y, 0.0) / 7.0) * exp(-t / 46.0) * st;
+        float h = w.y - u.mist.y, pool = u.mist.w > 0 ? (1.0 - smoothstep(0.4, 1.0, distance(w.xz, u.mist.xz) / u.mist.w)) * (1.0 - smoothstep(1.0, 8.0, h)) * step(-4.0, h) : 0.0;
+        if (pool > 0) { float k = 0.016 * pool * (0.55 + 0.9 * drift(float3(w.xz * 0.16, w.y * 0.35) + u.clip.z * float3(0.07, 0.05, -0.03))), a = 1.0 - exp(-k * st); lit += T * a * vis; dim += T * a; T *= 1.0 - a; }
+    }
+    out.write(float4(lit + thin * 0.007, dim, T, z), id);
+}
+
 static float2 waves(float2 p, float t) {
     float2 d = 0; float a = 1.0, f = 0.55; float2x2 r = float2x2(0.80, 0.60, -0.60, 0.80); float2 q = p;
     for (int i = 0; i < 5; i++) { float ph = q.x * f + t * sqrt(f * 9.8) * 0.45 + sin(q.y * f * 0.6 + float(i)); d += a * float2(cos(ph), 0.35 * cos(ph + q.y * f)) ; q = r * q; f *= 1.83; a *= 0.72; }
@@ -73,8 +99,8 @@ static float2 waves(float2 p, float t) {
 }
 
 kernel void compose(texture2d<float> col [[texture(0)]], depth2d<float> dep [[texture(1)]], texture2d<float> sh [[texture(2)]], texture2d<float> sky [[texture(3)]],
-                    texture2d<float, access::write> out [[texture(4)]], texture2d<float, access::write> vel [[texture(5)]],
-                    constant FrameU &u [[buffer(0)]], constant Volume *vol [[buffer(1)]], uint2 id [[thread_position_in_grid]]) {
+                    texture2d<float, access::write> out [[texture(4)]], texture2d<float, access::write> vel [[texture(5)]], texture2d<float> air [[texture(6)]],
+                    constant FrameU &u [[buffer(0)]], constant Volume *vol [[buffer(1)]], constant float &adapt [[buffer(2)]], uint2 id [[thread_position_in_grid]]) {
     float2 px = float2(id) + 0.5; float4 c4 = col.read(id); float3 c = max(c4.rgb, 0.0); float d = dep.read(id); bool far = d <= 0; float z = far ? 5e4 : dist(d, u);
     float3 v = viewAt(px, z, u), w = (u.viewToWorld * float4(v, 1)).xyz, dir = normalize(w - u.cam.xyz);
     if (far) c += sky.sample(skyS, skyUV(dir), level(0)).rgb * saturate(1.0 - c4.a);
@@ -104,6 +130,14 @@ kernel void compose(texture2d<float> col [[texture(0)]], depth2d<float> dep [[te
         float3 a = 1.0 - exp(-od * float3(0.75, 1.0, 1.45)); a = mix(a, float3(1), smoothstep(250.0, 840.0, z)); float mu = saturate(dot(dir, u.sunW.xyz));
         float3 air = sky.sample(skyS, skyUV(normalize(float3(dir.x, 0.05, dir.z))), level(6)).rgb * 0.92 + float3(1.0, 0.72, 0.42) * 0.45 * pow(mu, 6.0);
         c = mix(c, air, a);
+    }
+    if (u.fog.x > 0) { // light rays and mist, smoothed without crossing edges
+        int2 b = int2(px * 0.5), lim = int2(u.size.xy + 1) / 2 - 1; float zz = min(z, 400.0), s = 0; float3 m = 0;
+        for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { float4 t = air.read(uint2(clamp(b + int2(x, y), int2(0), lim))); float k = float((2 - abs(x)) * (2 - abs(y))) / (0.03 + abs(min(t.a, 400.0) - zz) / zz); m += t.rgb * k; s += k; }
+        m /= s; float mu = dot(dir, u.sunW.xyz), g = 0.45, ph = 0.5 * (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5);
+        float3 around = sky.sample(skyS, float2(fract(atan2(dir.x, -dir.z) / 6.28318), 0.47), level(6)).rgb;
+        // In shade the exposure opens up, which would make the mist glow and hide what the exposure opened up to show. Its brightness on screen stays put instead.
+        c = c * mix(1.0, m.z, saturate(u.fog.x)) + (float3(1.0, 0.90, 0.72) * 1.9 * ph * m.x + around * 0.22 * m.y) * u.fog.x / clamp(adapt, 0.78, 1.42);
     }
     // Where was this point last frame? Moving things carry their own answer.
     float3 pw = w;

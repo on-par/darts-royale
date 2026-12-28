@@ -65,6 +65,8 @@ final class WorldMap {
     var chests: [V3] = []
     var vending: [V3] = []
     var places: [Place] = []
+    /// Where mist pools: x and z of its middle, the height of the ground under it, and how far out it reaches.
+    var mist: SIMD4<Float>?
     var trampolines: [V3] = []
     var cannons: [(pos: V3, vel: V3)] = []
     var stations: [Station] = []

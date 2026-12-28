@@ -71,6 +71,17 @@ enum Maps {
         // Open-field loot
         for _ in 0..<46 { let x = b.rng.f(-140, 140), z = b.rng.f(-140, 118); if free(m, x, z, 1.5), m.ground(x, z) > -0.3 { b.loot(x, m.ground(x, z), z, 0, indoor: false) } }
 
+        // A stand of trees west of the camp lake, close enough for their crowns to meet, with a way through the middle. Mist pools here and over the water.
+        // Its own dice, and placed last, so nothing planted before it moves.
+        let dice = b.rng; b.rng = RNG(4801)
+        for j in 0..<8 { for i in 0..<7 {
+            let x = -78 + Float(i) * 4.5 + (j % 2 == 0 ? 0 : 2.25) + b.rng.f(-0.9, 0.9), z = -148 + Float(j) * 4.7 + b.rng.f(-0.9, 0.9), d = V2((x + 64) / 12.5, (z + 131) / 15.5)
+            guard simd_length(d) < 1, abs((x + 64) - (z + 131) * 0.35) > 1.3, free(m, x, z, 1.0), !paved(m, x, z) else { continue }
+            b.tree(x, z, s: b.rng.f(1.35, 1.8))      // broadleaf only: a pine's skirt would hang at head height
+        } }
+        b.rng = dice
+        m.mist = SIMD4(-64, 0, -131, 21)
+
         m.places = [
             Place(name: "Old Town", pos: V3(0, 0, 0), radius: 44), Place(name: "The Boardwalk", pos: V3(0, 0, 110), radius: 60),
             Place(name: "Cul-de-Sac", pos: V3(-96, 0, -80), radius: 42), Place(name: "Grand Marlow Resort", pos: V3(-108, 0, 50), radius: 44),

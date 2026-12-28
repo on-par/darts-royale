@@ -10,4 +10,6 @@ protocol PipelineSource: AnyObject {
     var hasSea: Bool { get }
     /// 0 switches motion blur off; 1 is a normal camera shutter.
     var shutter: Float { get }
+    /// Where mist pools, as `WorldMap.mist` gives it. Zero when there is none.
+    var mist: SIMD4<Float> { get }
 }
