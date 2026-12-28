@@ -27,7 +27,7 @@ final class Forge {
             return device.makeTexture(descriptor: d)!
         }
         let small = Profile.shared.data.settings.quality == .low, side = small ? 512 : 1024
-        detail = texture(.type2DArray, .rgba8Unorm, side, side, layers: 16)
+        detail = texture(.type2DArray, .rgba8Unorm, side, side, layers: 17)
         sky = texture(.type2D, .rgba16Float, small ? 1024 : 2048, small ? 512 : 1024)
         cube = texture(.typeCube, .rgba16Float, 256, 256)
         let noise = texture(.type3D, .r8Unorm, 64, 64, depth: 64, mips: false)
@@ -39,7 +39,7 @@ final class Forge {
             let w = p.threadExecutionWidth; e.dispatchThreads(size, threadsPerThreadgroup: MTLSize(width: w, height: size.height == 1 ? 1 : max(1, p.maxTotalThreadsPerThreadgroup / w), depth: 1)); e.endEncoding()
         }
         func mips(_ b: MTLCommandBuffer, _ t: MTLTexture) { let e = b.makeBlitCommandEncoder()!; e.generateMipmaps(for: t); e.endEncoding() }
-        run { compute($0, "forgeMaterials", [detail], MTLSize(width: side, height: side, depth: 16)); mips($0, detail) }
+        run { compute($0, "forgeMaterials", [detail], MTLSize(width: side, height: side, depth: 17)); mips($0, detail) }
         run { compute($0, "forgeNoise", [noise], MTLSize(width: 64, height: 64, depth: 64)) }
         // Bands, so no single piece of work holds the GPU for long
         let bands = 8, rows = sky.height / bands
@@ -53,7 +53,9 @@ final class Forge {
 
     /// Gives a material the shared detail maps. `layer` is the surface used where the mesh does not name a pattern.
     static func dress(_ m: SCNMaterial, layer: Float, strength: Float = 1) {
-        m.setValue(SCNMaterialProperty(contents: shared.detail), forKey: "detail"); m.setValue(NSNumber(value: layer), forKey: "grain"); m.setValue(NSNumber(value: strength), forKey: "relief")
+        m.setValue(SCNMaterialProperty(contents: shared.detail), forKey: "detail"); m.setValue(NSNumber(value: layer), forKey: "grain"); m.setValue(NSNumber(value: strength), forKey: "relief"); m.setValue(NSNumber(value: wear), forKey: "wear")
     }
-    static let arguments = "#pragma arguments\ntexture2d_array<float> detail;\nfloat grain;\nfloat relief;\n"
+    /// How strongly smears, scuffs and grime show; 0 leaves every surface factory clean. For captures: -wear 0
+    static let wear = DebugLaunch.value("wear").flatMap(Float.init) ?? 1
+    static let arguments = "#pragma arguments\ntexture2d_array<float> detail;\nfloat grain;\nfloat relief;\nfloat wear;\n"
 }

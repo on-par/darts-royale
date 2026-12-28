@@ -105,10 +105,17 @@ enum Materials {
             const float2 rep[16] = { float2(1.5), float2(1.6, 1.4545), float2(2, 1.4545), float2(2, 1.6), float2(2, 1.6), float2(2.5), float2(3), float2(1.6), float2(0.35), float2(2.6), float2(1.1), float2(2.2), float2(2.4), float2(2.5), float2(0.14), float2(0.4) };
             constexpr sampler ds(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(4));
             float4 dt = detail.sample(ds, q / rep[lay], lay); float2 nn = (dt.xy * 2.0 - 1.0) * relief; nn = select(nn, float2(0.0), abs(nn) < 0.006);
-            float3 on = normalize(in.wnrm); float3 bend = T * nn.x + B * nn.y; bend -= on * dot(on, bend);
-            _surface.normal = normalize(_surface.normal + (scn_node.modelViewTransform * float4(bend, 0.0)).xyz / max(length((scn_node.modelViewTransform * float4(on, 0.0)).xyz), 0.0001));
+            float3 on = normalize(in.wnrm); float3 bend = T * nn.x + B * nn.y;
             _surface.diffuse.rgb *= mix(1.0, dt.a * 2.0, lay < 14 ? 0.85 : 1.0);
             _surface.roughness = lay == int(grain + 0.5) ? saturate(_surface.roughness * dt.b * 1.18) : (_surface.roughness < 0.5 ? dt.b * 0.62 : dt.b);
+            if (wear > 0.0 && pat != 10) { // nothing is clean: one map of wear, turned off the pattern's grid so the two never line up
+                float4 w = detail.sample(ds, float2(q.x * 0.8 + q.y * 0.6, q.y * 0.8 - q.x * 0.6) / (lay >= 14 ? 0.35 : 3.7), 16); float shiny = 1.0 - smoothstep(0.3, 0.62, _surface.roughness), grime = w.a * wear, smear = (w.b - 0.5) * wear, metal = _surface.metalness;
+                float2 sc = (w.xy * 2.0 - 1.0) * wear * (0.25 + shiny); sc = select(sc, float2(0.0), abs(sc) < 0.006); bend += (T * 0.8 + B * 0.6) * sc.x + (B * 0.8 - T * 0.6) * sc.y;      // scuffs show most on what shines
+                _surface.roughness = clamp(_surface.roughness + smear * mix(0.14, 0.36, shiny) + grime * mix(0.06, 0.30, shiny), 0.045, 1.0);      // smears and dirt dull a polished surface far more than a rough one
+                _surface.diffuse.rgb = mix(_surface.diffuse.rgb, _surface.diffuse.rgb * float3(0.60, 0.50, 0.40), grime * metal * 0.5) * (1.0 - grime * mix(0.12, 0.26, metal)); _surface.metalness = metal * (1.0 - grime * 0.6);      // where metal has tarnished it is no longer bare metal
+            }
+            bend -= on * dot(on, bend);
+            _surface.normal = normalize(_surface.normal + (scn_node.modelViewTransform * float4(bend, 0.0)).xyz / max(length((scn_node.modelViewTransform * float4(on, 0.0)).xyz), 0.0001));
         }
     }
     """
@@ -133,7 +140,7 @@ enum Materials {
         return m
     }()
     static let glass: SCNMaterial = {
-        let m = base(0, 0.06); m.transparency = 0.62; m.transparencyMode = .dualLayer
+        let m = base(0, 0.06); m.transparency = 0.62; m.transparencyMode = .dualLayer; m.setValue(NSNumber(value: 0), forKey: "wear")
         m.shaderModifiers?[.surface] = Forge.arguments + surfaceMod.replacingOccurrences(of: "_surface.diffuse.rgb = c * shade;\n        // Shared", with: """
         _surface.diffuse.rgb = c * shade;
         float2 q = in.wpos.xz * 1.7; float t = scn_frame.time;
