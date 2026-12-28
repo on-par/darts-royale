@@ -25,8 +25,15 @@ SceneKit draws the objects, materials and shadow maps into an HDR image and a de
 `Forge` makes them on the GPU at launch, so there are no image files or licences to track.
 
 - **Sky:** light scattering through the atmosphere plus raymarched clouds, stored as an HDR panorama. It is also the light source for every material and reflection.
-- **Materials:** 16 tiling surfaces (brick, planks, sand, asphalt, plastic and so on). Each holds a normal map, roughness and fine colour. The mesh's pattern id picks the surface.
-- **Wear:** a 17th map of scuffs, smears and grime, laid over every other surface at an angle to its pattern so the two never line up. It makes no surface perfectly clean. Smears and grime raise roughness, most on glossy surfaces. Scuffs bend the normal, most on what shines. Grime darkens colour, and on metal it also lowers metalness, because tarnished metal is no longer bare metal. Leaves and glass are left out. `-wear 0` (iOS) or `gl.fx.wear = 0` (web) turns it off for comparison.
+- **Surfaces:** 22 tiling surfaces and one of wear. Plaster, clapboard siding, brick, planks, shingles, glazed tiles, concrete, corrugated sheet, cloth, grass, leaves, sand, asphalt, earth, moulded plastic, brushed metal, paving setts, bark, roof gravel, dressed stone, grip stipple and ribbing. The mesh's pattern id picks the surface (`Pattern` in `WorldMap.swift`).
+- **Two maps for each.** The first holds a normal map, roughness and lightness. The second, at half the size, holds the colours a surface brings of its own, whatever the object's colour: mortar between bricks, bare wood where paint has chipped, rust round a screw, moss under a shingle, weeds between setts.
+- **Written once.** The surfaces are in `Forge.metal` between `SURFACES-BEGIN` and `SURFACES-END`, in what Metal and GLSL share. `web/tools/surfaces.mjs` copies that part into the browser version at build time. Change a surface there and both versions change.
+- **Size:** 1024 pixels a side, 512 on Battery and, in a browser, on phones and slow computers. That is about 160 MB of graphics memory, or 40 MB at the smaller size. It was 95 MB on iOS and 24 MB in a browser. This is **not measured on a phone**.
+- **Wear:** one more map of scuffs, smears and grime, laid over every other surface at an angle to its pattern so the two never line up. It makes no surface perfectly clean. Smears and grime raise roughness, most on glossy surfaces. Scuffs bend the normal, most on what shines. Grime darkens colour, and on metal it also lowers metalness, because tarnished metal is no longer bare metal. Leaves and glass are left out.
+- **Weather:** anything that stands outdoors also varies in lightness over a few metres, which hides the repeat of its map, and upright faces carry faint runs where rain comes down them. Things you hold are left out.
+- `-wear 0` (iOS) or `gl.fx.wear = 0` (web) turns wear and weather off for comparison.
+
+**The ground** is one mesh with two paintings. The first is its colour. The second (`paintGround(kinds: true)`) says where it is paved and where it is beach. The shader lays grass, asphalt and earth by the first painting's colour, and setts and sand by the second.
 
 A new object gets all this by using a material from `Materials`. A custom material needs `Forge.arguments` in its shader and a call to `Forge.dress`.
 
@@ -36,7 +43,7 @@ A ray of light is a lit stretch of mist beside a shaded one, so the game needs m
 
 - **Mist** pools where the map says (`WorldMap.mist`). In Marlow Point that is the grove west of the camp lake. It lies below 8 m, drifts, and hides what is far away. Everywhere else the air is thin and a beam shows only faintly.
 - **Where the sun reaches:** SceneKit does not share its shadow maps. On iOS a second camera at the sun draws the scene's depth into its own image. The browser version already has shadow maps and uses those.
-- To see the scene without it, launch with `-rays 0`. `-eye "x,y,z,x,y,z"` holds the camera at the first point, looking at the second.
+- To see the scene without it, launch with `-rays 0`. `-eye "x,y,z,x,y,z"` holds the camera at the first point, looking at the second. In a browser, `window.__game.gl.fx.eye = [x, y, z, x, y, z]` does the same, and `null` lets it go.
 
 ## Distance
 

@@ -55,7 +55,7 @@ enum WebGL {
         let c = m.diffuse.contents as? UIColor ?? .white, k = look(m)
         let v: [Float] = [k.rawValue, c.r, c.g, c.b, Float(m.transparency) * c.a, m.roughness.number ?? 0.6, m.metalness.number ?? 0, m.clearCoat.number ?? 0, m.blendMode == .add ? 1 : 0, m.writesToDepthBuffer ? 1 : 0, m.isDoubleSided ? 1 : 0,
                           m.value("grain") ?? 14, m.value("relief") ?? 1, Float((m.diffuse.contents as? UIImage)?.canvas ?? -1), Float(m.normal.intensity), m === Materials.glass ? 1 : 0]
-        let maps = (text ?? (m.diffuse.contents as? UIImage)?.file ?? "") + "|" + ((m.normal.contents as? UIImage)?.file ?? "")
+        let maps = (text ?? (m.diffuse.contents as? UIImage)?.file ?? "") + "|" + ((m.normal.contents as? UIImage)?.file ?? m.pictures["kinds"].map { "#\($0)" } ?? "")
         v.withUnsafeBufferPointer { p in maps.web { js_material(m.id, Int32(Int(bitPattern: p.baseAddress!)), $0, $1) } }
         if let l = m.value("level") { js_level(m.id, l) }
     }

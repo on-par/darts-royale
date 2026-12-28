@@ -29,7 +29,7 @@ if [ ! -f "$B/stubs/done" ] || [ web/Stubs/Foundation.swift -nt "$B/stubs/done" 
   touch "$B/stubs/done"
 fi
 
-APP=(Mesh Materials MatchRenderer BlasterModel BargeModel YardModels YardRenderer Character People GameSession MenuStage HUDModels TouchState Sounds Profile WorldRenderer Render/PipelineSource)
+APP=(Mesh MeshParts Materials MatchRenderer BlasterModel BargeModel YardModels YardRenderer Character People GameSession MenuStage HUDModels TouchState Sounds Profile WorldRenderer Render/PipelineSource)
 OPT=(-O -wmo); [ -n "${DEBUG:-}" ] && OPT=(-Onone)
 "$SWIFTC" "${WASM[@]}" "${OPT[@]}" -swift-version 5 -module-name DartsWeb -parse-as-library -I "$B/stubs" -enable-experimental-feature Extern -num-threads 8 \
   -Xcc -D_WASI_EMULATED_SIGNAL -Xcc -D_WASI_EMULATED_MMAN -suppress-warnings \
@@ -47,6 +47,8 @@ if [ "${1:-}" = assets ]; then
   (cd "$DIST" && find people sounds.flac sounds.json music.mp3 -type f | LC_ALL=C sort | xargs shasum -a 256) > web/assets.sha256
 fi
 rsync -a web/site/ "$DIST/"
+# The surface maps have one source, the Metal one
+node web/tools/surfaces.mjs Sources/App/Render/Forge.metal "$DIST/surfaces.js"
 # Clients cache by content: the page names every file with its hash.
 node web/tools/stamp.mjs "$DIST"
 ls -la "$DIST"

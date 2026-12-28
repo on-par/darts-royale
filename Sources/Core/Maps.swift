@@ -131,19 +131,38 @@ enum Maps {
         b.shop(-40, -13, w: 11, d: 9, color: RGB(0xD9A48F), awning: RGB(0x457B9D), face: 1, pattern: .siding)
         b.shop(42, 14, w: 12, d: 9, color: RGB(0x9CB38B), awning: RGB(0xD62839), face: -1, pattern: .siding)
         // Fountain
-        b.post(0, 0, 0, r: 3.4, h: 0.55, RGB(0xE8DFCB), .matte, .concrete, surface: .stone)
-        b.deco(.cylinder, V3(0, 0.56, 0), V3(6.1, 0.06, 6.1), RGB(0x4FB3D9), .glass)
-        b.post(0, 0.5, 0, r: 0.5, h: 1.8, RGB(0xE8DFCB), .matte, .concrete, surface: .stone)
-        b.deco(.cylinder, V3(0, 2.0, 0), V3(2.6, 0.2, 2.6), RGB(0xE8DFCB), .matte, .concrete)
-        b.deco(.sphere, V3(0, 2.6, 0), V3(repeating: 0.9), RGB(0xF2A541), .gloss)
+        let stone = RGB(0xE8DFCB), water = RGB(0x4FB3D9)
+        m.world.add(Collider(kind: .cylinder, lo: V3(-3.4, 0, -3.4), hi: V3(3.4, 0.55, 3.4), surface: .stone))
+        m.world.add(Collider(kind: .cylinder, lo: V3(-0.5, 0.5, -0.5), hi: V3(0.5, 2.3, 0.5), surface: .stone))
+        // A step, a basin with a rolled lip, and a stem carrying two bowls and a ball
+        b.turned(0, -0.02, 0, r0: 3.85, r1: 3.8, h: 0.12, stone.scaled(0.9), .matte, .paving)
+        b.turned(0, 0.08, 0, r0: 3.34, r1: 3.4, h: 0.44, stone, .matte, .stone, hollow: 2)
+        b.ring(0, 0.52, 0, r: 3.46, t: 0.2, stone.scaled(1.04), .matte, .stone)
+        b.deco(.cylinder, V3(0, 0.4, 0), V3(6.4, 0.04, 6.4), water, .glass)
+        b.turned(0, 0.2, 0, r0: 0.85, r1: 0.6, h: 0.42, stone, .matte, .stone)
+        b.ring(0, 0.64, 0, r: 0.62, t: 0.12, stone.scaled(1.04), .matte, .stone)
+        b.turned(0, 0.62, 0, r0: 0.44, r1: 0.3, h: 1.3, stone, .matte, .stone, bevel: 0)
+        b.ring(0, 1.9, 0, r: 0.36, t: 0.1, stone.scaled(1.04), .matte, .stone)
+        b.turned(0, 1.9, 0, r0: 0.34, r1: 1.45, h: 0.42, stone, .matte, .stone, hollow: 1)
+        b.deco(.cylinder, V3(0, 2.2, 0), V3(2.3, 0.03, 2.3), water, .glass)
+        b.turned(0, 2.1, 0, r0: 0.24, r1: 0.15, h: 0.62, stone, .matte, .stone, bevel: 0)
+        b.turned(0, 2.7, 0, r0: 0.14, r1: 0.62, h: 0.2, stone, .matte, .stone, hollow: 1)
+        b.deco(.sphere, V3(0, 3.16, 0), V3(repeating: 0.62), RGB(0xF2A541), .gloss)
         for (x, z, ax) in [(-8, 7, true), (8, 7, true), (-8, -7, true), (8, -7, true), (-11, 0, false), (11.5, 3, false)] as [(Float, Float, Bool)] { b.bench(x, z, alongX: ax) }
         for (x, z) in [(-12, 11), (12, 11), (-12, -11), (12, -11)] as [(Float, Float)] { b.tree(x, z, s: 0.95) }
         // Market stalls as mid-plaza cover
         for (x, z, c) in [(-6.5, 12.5, RGB(0xE63946)), (7, -12, RGB(0x2A9D8F)), (14.5, 2.5, RGB(0xF4A261))] as [(Float, Float, RGB)] {
             b.block(x, 0, z, 2.6, 1.05, 1.2, RGB(0xB5713F), .planks)
-            for sx in [-1.2, 1.2] as [Float] { b.post(x + sx, 0, z - 0.5, r: 0.05, h: 2.4, RGB(0xF4EFE4), solid: false) }
+            for sx in [-1.2, 1.2] as [Float] { b.post(x + sx, 0, z - 0.5, r: 0.05, h: 2.4, RGB(0xF4EFE4), solid: false); b.post(x + sx, 0, z + 0.52, r: 0.05, h: 2.3, RGB(0xF4EFE4), solid: false) }
             m.prims.append(Prim(kind: .ramp, pos: V3(x, 2.5, z), size: V3(3, 0.5, 1.9), color: c, pattern: .stripes, axis: 3))
-            for i in 0..<4 { b.deco(.sphere, V3(x - 0.9 + Float(i) * 0.6, 1.2, z), V3(repeating: 0.34), i % 2 == 0 ? RGB(0xF77F00) : RGB(0x80B918)) }
+            // A worktop, a valance, a board with the day's prices and fruit in trays
+            b.trim(V3(x, 1.075, z), V3(2.76, 0.05, 1.36), RGB(0xD9B88A), bevel: 0.015)
+            b.trim(V3(x, 2.17, z + 0.96), V3(3, 0.2, 0.03), c, .stripes)
+            b.trim(V3(x, 1.95, z - 0.5), V3(2.3, 0.05, 0.05), RGB(0xF4EFE4)); b.trim(V3(x, 1.68, z - 0.52), V3(1.1, 0.45, 0.04), RGB(0x2F3640), bevel: 0.01)
+            for (i, tx) in ([-0.62, 0.62] as [Float]).enumerated() {
+                b.trim(V3(tx + x, 1.14, z), V3(1.14, 0.09, 0.8), RGB(0x8C5E3C), bevel: 0.01)
+                for k in 0..<8 { b.deco(.sphere, V3(x + tx - 0.39 + Float(k % 4) * 0.26, 1.27 + 0.02 * b.hash(x, z, Float(k)), z - 0.14 + Float(k / 4) * 0.28), V3(repeating: 0.25), [[RGB(0xF77F00), RGB(0xE85D04)], [RGB(0x80B918), RGB(0xD62828)]][i][(k + k / 4) % 2], .gloss) }
+            }
         }
         car(b, 26, -3, RGB(0x3D8BD4)); car(b, -29, 3, RGB(0xF6C945)); car(b, 1.8, 38, RGB(0xE05A47), alongX: false)
         m.vending += [V3(-26.4, 0.1, -13.4), V3(26, 0.1, 14.3)]
@@ -155,14 +174,10 @@ enum Maps {
         func v(_ l: Float, _ h: Float, _ w: Float) -> V3 { alongX ? V3(l, h, w) : V3(w, h, l) }
         b.solid(V3(x, y + 0.2, z) - v(2.1, 0, 0.95), V3(x, y + 0.95, z) + v(2.1, 0, 0.95), .metal)
         b.solid(V3(x, y + 0.9, z) - v(1.1, 0, 0.8), V3(x, y + 1.55, z) + v(1.1, 0, 0.8), .glass)
-        b.m.prims.append(Prim(kind: .box, pos: V3(x, y + 0.6, z), size: v(4.2, 0.68, 1.9), color: c, finish: .gloss, bevel: 0.2))
-        b.m.prims.append(Prim(kind: .box, pos: V3(x, y + 1.2, z), size: v(2.2, 0.66, 1.6), color: RGB(0x27394A), finish: .gloss, bevel: 0.2))
-        b.m.prims.append(Prim(kind: .box, pos: V3(x, y + 1.52, z), size: v(1.8, 0.12, 1.45), color: c, finish: .gloss, bevel: 0.05))
-        for sx in [-1.3, 1.3] as [Float] { for sz in [-0.86, 0.86] as [Float] {
-            b.m.prims.append(Prim(kind: .sphere, pos: V3(x, y + 0.34, z) + v(sx, 0, sz), size: v(0.7, 0.7, 0.3), color: RGB(0x24262B)))
-            b.m.prims.append(Prim(kind: .sphere, pos: V3(x, y + 0.34, z) + v(sx, 0, sz * 1.12), size: v(0.36, 0.36, 0.2), color: RGB(0xD9DEE4), finish: .metal))
-        } }
-        for s in [-1, 1] as [Float] { b.m.prims.append(Prim(kind: .box, pos: V3(x, y + 0.66, z) + v(s * 2.08, 0, 0), size: v(0.08, 0.16, 1.5), color: s > 0 ? RGB(0xFFF3C4) : RGB(0xE5383B), finish: .glow)) }
+        // One model in four finishes: paint and glass, rubber, bright metal, lamps. Only the first is tall enough to leave a shadow on the ground.
+        for (part, f) in [(0, Finish.gloss), (1, .matte), (2, .metal), (3, .glow)] as [(UInt8, Finish)] {
+            b.m.prims.append(Prim(kind: .car, pos: V3(x, y + 0.75, z), size: v(4.2, part == 0 ? 1.5 : 0.1, 1.9), color: c, finish: f, axis: part))
+        }
     }
 
     private static func boardwalk(_ b: MapBuilder) {
@@ -174,6 +189,9 @@ enum Maps {
             b.solid(V3(s * 6.4 - 0.08, 0.4, 115), V3(s * 6.4 + 0.08, 1.4, 157), .wood)
             for z in stride(from: Float(115), through: 157, by: 2) { b.deco(.box, V3(s * 6.4, 0.95, z), V3(0.12, 1.1, 0.12), RGB(0xF4EFE4)) }
             for y in [0.85, 1.4] as [Float] { b.deco(.box, V3(s * 6.4, y, 136), V3(0.09, 0.09, 42), RGB(0xF4EFE4)) }
+            // A ball on every post, and a lifebuoy hung on the rail here and there
+            for z in stride(from: Float(115), through: 157, by: 2) { b.deco(.sphere, V3(s * 6.4, 1.56, z), V3(repeating: 0.18), RGB(0xF4EFE4)) }
+            for z in [122, 134, 150] as [Float] { b.ring(s * 6.28, 1.08, z, r: 0.33, t: 0.13, RGB(0xE5532D), .gloss, roll: .pi / 2); for a in [0.6, 2.2, 3.8, 5.4] as [Float] { b.trim(V3(s * 6.28, 1.08 + sin(a) * 0.265, z + cos(a) * 0.265), V3(0.15, 0.15, 0.1), RGB(0xF7F3EA), .plain, .gloss, bevel: 0.03, pitch: -a) } }
         }
         b.solid(V3(-6.5, 0.4, 157), V3(6.5, 1.4, 157.2), .wood)
         // Arcade halls and stalls facing the sea
@@ -368,7 +386,7 @@ enum Maps {
         let m = b.m
         b.cabin(-22, -104, face: -1); b.cabin(12, -106, face: -1); b.cabin(-8, -134, face: 1); b.cabin(30, -132, face: 1); b.cabin(44, -112, face: 1)
         // Mess hall fire ring
-        b.post(10, m.ground(10, -120), -120, r: 1.1, h: 0.4, RGB(0x8E8A84), .matte, .concrete, surface: .stone)
+        b.post(10, m.ground(10, -120), -120, r: 1.1, h: 0.4, RGB(0x8E8A84), .matte, .stone, surface: .stone)
         for i in 0..<6 { let a = Float(i) * .pi / 3; b.post(10 + cos(a) * 3.4, m.ground(10, -120) - 0.05, -120 + sin(a) * 3.4, r: 0.35, h: 0.55, RGB(0x8A623F), .matte, .planks) }
         for i in 0..<4 { b.deco(.box, V3(10, 0.55, -120), V3(1.4, 0.18, 0.18), RGB(0x6E4A30), yaw: Float(i) * 0.8) }
         // Dock and canoes
@@ -390,7 +408,7 @@ enum Maps {
 
     private static func hills(_ b: MapBuilder) {
         let m = b.m, y = m.ground(112, -112), white = RGB(0xFBF7EF), red = RGB(0xD8432F)
-        b.post(112, y - 1, -112, r: 3.6, h: 1.4, RGB(0xCFC3AE), .matte, .concrete, surface: .stone)
+        b.post(112, y - 1, -112, r: 3.6, h: 1.4, RGB(0xCFC3AE), .matte, .stone, surface: .stone)
         for i in 0..<6 {
             let r = 2.7 - Float(i) * 0.17
             b.post(112, y + 0.3 + Float(i) * 2.6, -112, r: r, h: 2.6, i % 2 == 0 ? white : red, .gloss, surface: .stone)
@@ -408,7 +426,7 @@ enum Maps {
         b.solid(V3(90.9, ty, -135.1), V3(93.1, ty + 17, -132.9), .metal)
         for (x, z, s) in [(100, -94, 2.6), (128, -100, 2.0), (92, -112, 3.0), (118, -130, 2.2), (134, -110, 2.4), (106, -128, 1.8), (120, -90, 2.2), (84, -98, 2.0)] as [(Float, Float, Float)] {
             let gy = m.ground(x, z)
-            b.deco(.blob, V3(x, gy + s * 0.25, z), V3(s * 1.5, s, s * 1.3), RGB(0x9A9A92), .matte, .concrete, yaw: s * 3)
+            b.deco(.blob, V3(x, gy + s * 0.25, z), V3(s * 1.5, s, s * 1.3), RGB(0x9A9A92), .matte, .stone, yaw: s * 3)
             m.world.add(Collider(kind: .cylinder, lo: V3(x - s * 0.62, gy - 1, z - s * 0.62), hi: V3(x + s * 0.62, gy + s * 0.66, z + s * 0.62), surface: .stone))
         }
         for (x, z) in [(116, -106), (98, -118), (124, -110), (108, -98)] as [(Float, Float)] { b.loot(x, m.ground(x, z), z, 1, indoor: false) }

@@ -24,8 +24,10 @@ final class SCNMaterial {
     var transparency: CGFloat = 1, isDoubleSided = false, writesToDepthBuffer = true
     var shaderModifiers: [Entry: String]?, name: String?
     private var values: [String: Float] = [:]
+    /// Pictures we drew and handed to a shader by name
+    private(set) var pictures: [String: Int32] = [:]
     func setValue(_ v: Any?, forKey k: String) {
-        if let n = v as? NSNumber { values[k] = n.value } else if let f = v as? Float { values[k] = f }
+        if let n = v as? NSNumber { values[k] = n.value } else if let f = v as? Float { values[k] = f } else if let i = (v as? SCNMaterialProperty)?.contents as? UIImage, i.canvas > 0 { pictures[k] = i.canvas }
         if k == "level", id >= 0 { WebGL.level(id, value("level") ?? 4) }
     }
     func value(_ k: String) -> Float? { values[k] }

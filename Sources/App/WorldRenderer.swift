@@ -71,8 +71,9 @@ final class WorldRenderer {
         mat.diffuse.contents = Self.paintGround(map, px: map.extent > 100 ? 3072 : 2048, buildings: false)
         mat.diffuse.mipFilter = .linear; mat.diffuse.maxAnisotropy = 8
         Forge.dress(mat, layer: 13)
+        mat.setValue(SCNMaterialProperty(contents: Self.paintGround(map, px: 1024, buildings: false, kinds: true)), forKey: "kinds")
         mat.roughness.contents = 0.94; mat.metalness.contents = 0.0
-        mat.shaderModifiers = [.geometry: "#pragma varyings\nfloat3 wpos;\n#pragma body\nout.wpos = _geometry.position.xyz;", .surface: Forge.arguments + """
+        mat.shaderModifiers = [.geometry: "#pragma varyings\nfloat3 wpos;\n#pragma body\nout.wpos = _geometry.position.xyz;", .surface: Forge.arguments + "texture2d<float> kinds;\n" + """
         #pragma declaration
         float gr_hash(float2 p) { p = fract(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float gr_noise(float2 p) { float2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -92,14 +93,18 @@ final class WorldRenderer {
             _surface.diffuse.rgb *= 1.0 + grey * (near * stone - seam * 0.32 * smoothstep(0.35, 0.6, gr_noise(p * 0.13)));
             _surface.roughness = mix(_surface.roughness, 0.80, grey);
             _surface.diffuse.rgb *= mix(1.0, 0.92 + 0.16 * fine, near) * (0.88 + 0.24 * broad);
-            // Grass, sand, asphalt or packed earth, chosen by the painted colour; two scales hide the repeat
-            float3 sc = _surface.diffuse.rgb; float sandy = (1.0 - g) * (1.0 - grey) * smoothstep(0.10, 0.26, sc.r - sc.b) * smoothstep(0.38, 0.55, sc.r);
+            // Grass, asphalt or packed earth, chosen by the painted colour; paving and beach by a second painting. Two scales hide the repeat
+            constexpr sampler ks(filter::linear, address::clamp_to_edge); float3 kd = kinds.sample(ks, _surface.diffuseTexcoord).rgb;
+            float paved = kd.r * (1.0 - grey) * (1.0 - g), sandy = kd.g * (1.0 - g) * (1.0 - grey) * (1.0 - paved);
             constexpr sampler ds(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
             float2 pr = float2(p.x * 0.866 - p.y * 0.5, p.x * 0.5 + p.y * 0.866); float mx = smoothstep(0.35, 0.65, gr_noise(p * 0.31));
-            float4 dg = mix(detail.sample(ds, p / 2.6, 9), detail.sample(ds, pr / 3.7, 9), mx), da = detail.sample(ds, p / 2.4, 12), ds2 = mix(detail.sample(ds, p / 2.2, 11), detail.sample(ds, pr / 3.1, 11), mx), de = detail.sample(ds, p / 2.5, 13);
-            float4 dt = mix(mix(mix(de, ds2, sandy), da, grey), dg, g); float2 nn = (dt.xy * 2.0 - 1.0) * relief;
+            float4 dg = mix(detail.sample(ds, p / 2.6, 9), detail.sample(ds, pr / 3.7, 9), mx), da = detail.sample(ds, p / 2.4, 12), ds2 = mix(detail.sample(ds, p / 2.2, 11), detail.sample(ds, pr / 3.1, 11), mx), de = detail.sample(ds, p / 2.5, 13), dp = detail.sample(ds, p / 2.4, 17);
+            float4 dt = mix(mix(mix(mix(de, ds2, sandy), dp, paved), da, grey), dg, g); float2 nn = (dt.xy * 2.0 - 1.0) * relief;
             _surface.normal = normalize(_surface.normal + (scn_node.modelViewTransform * float4(nn.x, 0.0, nn.y, 0.0)).xyz);
             _surface.diffuse.rgb *= dt.a * 2.0; _surface.roughness = dt.b;
+            // The colours of whichever is on top here, fading out where one kind of ground gives way to another
+            float top = max(max(g, grey), max(paved, sandy)), earth = (1.0 - g) * (1.0 - grey) * (1.0 - paved) * (1.0 - sandy); float3 at = g >= top ? float3(p / 2.6, 9.0) : grey >= top ? float3(p / 2.4, 12.0) : paved >= top ? float3(p / 2.4, 17.0) : float3(p / 2.2, 11.0); if (earth > top) { at = float3(p / 2.5, 13.0); top = earth; }
+            float4 hu = hues.sample(ds, at.xy, int(at.z)) * smoothstep(0.5, 0.8, top); _surface.diffuse.rgb = _surface.diffuse.rgb * (1.0 - hu.a) + hu.rgb * hu.rgb;
         }
         """]
         let node = SCNNode(geometry: m.geometry(mat)); node.castsShadow = false
@@ -206,24 +211,27 @@ final class WorldRenderer {
 
     // MARK: Painted textures
 
-    static func paintGround(_ map: WorldMap, px: Int, buildings: Bool) -> UIImage {
+    /// `kinds` paints the same plan in three flat colours for the ground's shader: red where it is paved, green where it is beach, black where the colour of the first painting decides.
+    static func paintGround(_ map: WorldMap, px: Int, buildings: Bool, kinds: Bool = false) -> UIImage {
+        let none = UIColor(red: 0, green: 0, blue: 0, alpha: 1), paved = UIColor(red: 1, green: 0, blue: 0, alpha: 1), beach = UIColor(red: 0, green: 1, blue: 0, alpha: 1)
+        func kind(_ c: RGB) -> UIColor { (c.g > c.r && c.g > c.b) || c.r < 0.4 ? none : paved }
         let ext = CGFloat(map.extent), s = CGFloat(px) / (ext * 2)
         let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 1; fmt.opaque = true; fmt.preferredRange = .standard
         return UIGraphicsImageRenderer(size: CGSize(width: px, height: px), format: fmt).image { r in
             let c = r.cgContext
             var rng = RNG(11)
-            RGB(0x76994C).ui.setFill(); c.fill(CGRect(x: 0, y: 0, width: px, height: px))
+            (kinds ? none : RGB(0x76994C).ui).setFill(); c.fill(CGRect(x: 0, y: 0, width: px, height: px))
             c.scaleBy(x: s, y: s); c.translateBy(x: ext, y: ext)
             // Meadow variation
-            for _ in 0..<900 {
+            if !kinds { for _ in 0..<900 {
                 let x = CGFloat(rng.f(-1, 1)) * ext, z = CGFloat(rng.f(-1, 1)) * ext, w = CGFloat(rng.f(5, 24))
                 [RGB(0x5F8A3E), RGB(0x8FA956), RGB(0xA9AE62), RGB(0x6B8F45)][rng.int(4)].ui.withAlphaComponent(0.2).setFill()
                 c.fillEllipse(in: CGRect(x: x - w / 2, y: z - w / 2, width: w, height: w * CGFloat(rng.f(0.5, 1))))
-            }
+            } }
             if map.extent > 100 {
-                for i in 0..<14 { RGB(0xEAD6A4).ui.withAlphaComponent(0.22).setFill(); c.fill(CGRect(x: -ext, y: 109 + CGFloat(i) * 0.6, width: ext * 2, height: 60)) }
-                RGB(0xD9BE88).ui.withAlphaComponent(0.7).setFill(); c.fill(CGRect(x: -ext, y: 129, width: ext * 2, height: 40))
-                RGB(0xB79F72).ui.setFill(); c.fillEllipse(in: CGRect(x: -34 - 19, y: -128 - 19, width: 38, height: 38))
+                for i in 0..<14 { (kinds ? beach : RGB(0xEAD6A4).ui).withAlphaComponent(0.22).setFill(); c.fill(CGRect(x: -ext, y: 109 + CGFloat(i) * 0.6, width: ext * 2, height: 60)) }
+                (kinds ? beach : RGB(0xD9BE88).ui.withAlphaComponent(0.7)).setFill(); c.fill(CGRect(x: -ext, y: 129, width: ext * 2, height: 40))
+                (kinds ? none : RGB(0xB79F72).ui).setFill(); c.fillEllipse(in: CGRect(x: -34 - 19, y: -128 - 19, width: 38, height: 38))
             }
             c.setLineCap(.round); c.setLineJoin(.round)
             func stroke(_ p: [V2], _ w: Float, _ col: UIColor, dash: [CGFloat] = []) {
@@ -232,19 +240,21 @@ final class WorldRenderer {
             }
             // Order: areas, then sidewalks, asphalt, markings, details
             for g in map.paint { switch g {
-                case .rect(let a, let b, let col): col.ui.setFill(); let rc = CGRect(x: CGFloat(a.x), y: CGFloat(a.y), width: CGFloat(b.x - a.x), height: CGFloat(b.y - a.y)); c.addPath(UIBezierPath(roundedRect: rc, cornerRadius: 1).cgPath); c.fillPath()
-                case .path(let p, let w, let col): stroke(p, w + 0.6, col.scaled(0.86).ui); stroke(p, w, col.ui)
+                case .rect(let a, let b, let col): (kinds ? kind(col) : col.ui).setFill(); let rc = CGRect(x: CGFloat(a.x), y: CGFloat(a.y), width: CGFloat(b.x - a.x), height: CGFloat(b.y - a.y)); c.addPath(UIBezierPath(roundedRect: rc, cornerRadius: 1).cgPath); c.fillPath()
+                case .path(let p, let w, let col): stroke(p, w + 0.6, kinds ? none : col.scaled(0.86).ui); stroke(p, w, kinds ? none : col.ui)
                 default: break } }
-            for g in map.paint { if case .road(let p, let w) = g { stroke(p, w + 3, RGB(0xD4CDBF).ui); stroke(p, w + 0.4, RGB(0xA9A397).ui) } }
-            for g in map.paint { if case .disc(let q, let r, let col) = g, col.r < 0.4 { RGB(0xD4CDBF).ui.setFill(); c.fillEllipse(in: CGRect(x: CGFloat(q.x - r - 1.5), y: CGFloat(q.y - r - 1.5), width: CGFloat(r * 2 + 3), height: CGFloat(r * 2 + 3))) } }
-            for g in map.paint { if case .road(let p, let w) = g { stroke(p, w, RGB(0x5B5F66).ui) } }
-            for g in map.paint { if case .disc(let q, let r, let col) = g { col.ui.setFill(); c.fillEllipse(in: CGRect(x: CGFloat(q.x - r), y: CGFloat(q.y - r), width: CGFloat(r * 2), height: CGFloat(r * 2))) } }
-            for g in map.paint { if case .road(let p, _) = g { c.setLineCap(.butt); stroke(p, 0.18, RGB(0xFFE08A).ui, dash: [2.2, 2.6]); c.setLineCap(.round) } }
+            for g in map.paint { if case .road(let p, let w) = g { stroke(p, w + 3, kinds ? paved : RGB(0xD4CDBF).ui); stroke(p, w + 0.4, kinds ? paved : RGB(0xA9A397).ui) } }
+            for g in map.paint { if case .disc(let q, let r, let col) = g, col.r < 0.4 { (kinds ? paved : RGB(0xD4CDBF).ui).setFill(); c.fillEllipse(in: CGRect(x: CGFloat(q.x - r - 1.5), y: CGFloat(q.y - r - 1.5), width: CGFloat(r * 2 + 3), height: CGFloat(r * 2 + 3))) } }
+            for g in map.paint { if case .road(let p, let w) = g { stroke(p, w, kinds ? none : RGB(0x5B5F66).ui) } }
+            for g in map.paint { if case .disc(let q, let r, let col) = g { (kinds ? kind(col) : col.ui).setFill(); c.fillEllipse(in: CGRect(x: CGFloat(q.x - r), y: CGFloat(q.y - r), width: CGFloat(r * 2), height: CGFloat(r * 2))) } }
+            if !kinds { for g in map.paint { if case .road(let p, _) = g { c.setLineCap(.butt); stroke(p, 0.18, RGB(0xFFE08A).ui, dash: [2.2, 2.6]); c.setLineCap(.round) } } }
             if map.extent > 100 { // plaza paving over the crossroads
-                RGB(0xD8C6A4).ui.setFill(); c.fill(CGRect(x: -13, y: -13, width: 26, height: 26)); RGB(0xC7AE86).ui.setFill(); c.fillEllipse(in: CGRect(x: -12, y: -12, width: 24, height: 24))
+                (kinds ? paved : RGB(0xD8C6A4).ui).setFill(); c.fill(CGRect(x: -13, y: -13, width: 26, height: 26)); (kinds ? paved : RGB(0xC7AE86).ui).setFill(); c.fillEllipse(in: CGRect(x: -12, y: -12, width: 24, height: 24))
+                if kinds { return }
                 for i in 1..<9 { stroke((0...40).map { let a = Float($0) / 40 * 2 * .pi; return V2(cos(a), sin(a)) * (Float(i) * 1.4) }, 0.08, RGB(0xA98F68).ui) }
                 for i in 0..<20 { let a = Float(i) / 20 * 2 * .pi; stroke([V2(cos(a), sin(a)) * 3.6, V2(cos(a), sin(a)) * 12], 0.07, RGB(0xA98F68).ui) }
             }
+            if kinds { return }
             for g in map.paint { if case .line(let p, let w, let col) = g { stroke(p, w, col.ui) } }
             if buildings {
                 RGB(0x3FA9C9).ui.setFill(); if map.extent > 100 { c.fill(CGRect(x: -ext, y: 134, width: ext * 2, height: 30)); c.fillEllipse(in: CGRect(x: -34 - 14, y: -128 - 14, width: 28, height: 28)) }
