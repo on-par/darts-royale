@@ -16,6 +16,7 @@ struct FrameU {
     float4x4 toSun;     // world to the sun's depth image: x and y across it, z its depth
     float4 mist;        // where mist pools: x, height of the ground, z, reach
     float4 fog;         // strength of the light rays (0 is off), steps, how far the sun's depth image reaches, how strongly distance drains colour and contrast
+    float4 focus;       // depth of field: distance in metres (0 is off), largest disc in pixels, aperture in pixels, samples
     float4 pond;        // the pond that can be a mirror: x, height of its surface (or of the sea when that is the mirror), z, half its width
 };
 struct Volume { float4x4 toLocal, toPrev; float4 ext; };       // world to local box; world now to world last frame
@@ -177,6 +178,19 @@ static float3 catmull(texture2d<float> t, float2 uv) { // sharp history: five bi
              + float4(t.sample(lin, float2(e.x, b.y), level(0)).rgb, 1) * w3.x * w12.y + float4(t.sample(lin, float2(b.x, e.y), level(0)).rgb, 1) * w12.x * w3.y;
     return max(s.rgb / s.a, 0.0);
 }
+/// A wide aperture: sharp at one distance, and everything else spread into discs that grow with how far off it is.
+/// A sample only counts if its own disc reaches this pixel, so what is in focus never smears onto what is behind it.
+static float disc(float2 uv, depth2d<float> dep, constant FrameU &u) {
+    float d = dep.read(uint2(clamp(uv, 0.0, 0.9999) * u.size.xy)), z = d <= 0 ? 1e5 : dist(d, u);
+    return min(u.focus.z * max(abs(z - u.focus.x) - 0.1 * u.focus.x, 0.0) / z, u.focus.y);
+}
+kernel void lens(texture2d<float> src [[texture(0)]], depth2d<float> dep [[texture(1)]], texture2d<float, access::write> out [[texture(2)]], constant FrameU &u [[buffer(0)]], uint2 id [[thread_position_in_grid]]) {
+    float2 e = 1.0 / u.size.zw, q = (float2(id) + 0.5) * e; float3 c = src.read(id).rgb; float r = disc(q, dep, u); if (r < 0.6) { out.write(float4(c, 1), id); return; }
+    float w = 1, n = u.focus.w, a = ign(float2(id), 0) * 6.2832;
+    for (int i = 0; i < int(n); i++) { float k = sqrt((float(i) + 0.5) / n) * r, t = float(i) * 2.39996 + a; float2 at = q + float2(cos(t), sin(t)) * k * e; float m = smoothstep(k - 1.0, k + 1.0, disc(at, dep, u)); c += min(src.sample(lin, at, level(0)).rgb, 12.0) * m; w += m; }
+    out.write(float4(c / w, 1), id);
+}
+
 kernel void temporal(texture2d<float> cur [[texture(0)]], depth2d<float> dep [[texture(1)]], texture2d<float> vel [[texture(2)]], texture2d<float> hist [[texture(3)]], texture2d<float, access::write> out [[texture(4)]],
                      constant FrameU &u [[buffer(0)]], uint2 id [[thread_position_in_grid]]) {
     float2 uv = (float2(id) + 0.5) / u.size.zw, p = uv * u.size.xy, j = float2(u.proj.z, -u.proj.w) * 0.5 * u.size.xy; int2 b = int2(floor(p + j)), lim = int2(u.size.xy) - 1;
