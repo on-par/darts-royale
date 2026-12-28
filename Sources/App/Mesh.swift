@@ -174,16 +174,80 @@ final class Mesh {
     }
     private func smooth01(_ x: Float) -> Float { smooth(0, 1, x) }
 
+    /// A parked car, built around the ground point under its middle. `axis` picks the part, because each finish is its own mesh:
+    /// 0 paint and glass, 1 tyres and underside, 2 bright metal, 3 lamps. It lies along x or z, whichever `size` is longer in.
+    private func car(_ p: Prim) {
+        let paint = p.color, glass = RGB(0x1B2733), part = p.axis, y0: Float = -0.75
+        func ends(_ x: Float) -> Float { pow(max(0, 1 - pow(abs(x) / 2.1, 6)), 1 / 6) }
+        func se(_ t: Float, _ e: Float) -> V2 { let c = cos(t), s = sin(t); return V2((c < 0 ? -1 : 1) * pow(abs(c), e), (s < 0 ? -1 : 1) * pow(abs(s), e)) }
+        func wheel(_ x: Float, _ z: Float, _ body: () -> Void) { at(float4x4(translation: V3(x, y0 + 0.35, z)) * float4x4(simd_quatf(angle: z > 0 ? .pi / 2 : -.pi / 2, axis: V3(1, 0, 0))), body) }
+        let build = {
+            switch part {
+            case 0:
+                let xs: [Float] = [-2.1, -2.09, -2.04, -1.9, -1.6, -1.2, -0.7, -0.2, 0.3, 0.8, 1.2, 1.6, 1.9, 2.04, 2.09, 2.1], cols = 20
+                self.loft(xs.count - 1, cols, center: { i, _ in V3((xs[i] + xs[i + 1]) / 2, y0 + 0.57, 0) }, point: { i, j in
+                    let x = xs[i], k = ends(x), q = se(Float(j % cols) / Float(cols) * 2 * .pi, 0.4)
+                    let top = 0.33 * (1 - 0.13 * smooth(0.9, 1.7, x) - 0.05 * smooth(1.0, 1.8, -x)), low = q.y < 0
+                    return V3(x, y0 + 0.57 + q.y * k * (low ? 0.33 : top), q.x * 0.95 * k * (low ? 0.87 : 1))
+                }, color: { _, _ in paint })
+                // The cabin: glass between pillars, under a roof in the body colour
+                let rows: [(y: Float, f: Float, r: Float, w: Float)] = [(0.84, 1.2, -1.25, 0.86), (0.95, 1.12, -1.2, 0.83), (1.2, 0.86, -1.05, 0.77), (1.42, 0.63, -0.9, 0.7), (1.52, 0.5, -0.8, 0.62), (1.565, 0.3, -0.6, 0.4), (1.57, -0.14, -0.16, 0.01)]
+                self.loft(rows.count - 1, 24, center: { _, _ in V3(-0.1, y0 + 1.1, 0) }, point: { i, j in
+                    let r = rows[i], q = se(Float(j % 24) / 24 * 2 * .pi, 0.45)
+                    return V3((r.f + r.r) / 2 + q.x * (r.f - r.r) / 2, y0 + r.y, q.y * r.w)
+                }, color: { i, j in i == 0 || i > 2 || j % 6 == 2 || j % 6 == 3 ? paint : glass })
+                for s in [-1, 1] as [Float] { self.box(V3(0.82, y0 + 0.99, s * 0.97), V3(0.1, 0.1, 0.16), paint, bevel: 0.03); self.box(V3(s * 2.085, y0 + 0.5, 0), V3(0.03, 0.13, 0.42), RGB(0xF4F1E8), bevel: 0) }
+            case 1:
+                for x in [-1.3, 1.3] as [Float] { for z in [-0.86, 0.86] as [Float] { wheel(x, z) { self.lathe(.zero, [V2(0.17, -0.1), V2(0.31, -0.11), V2(0.35, -0.07), V2(0.35, 0.07), V2(0.31, 0.11), V2(0.17, 0.1)], RGB(0x1E2024), seg: 18) } } }
+                self.box(V3(0, y0 + 0.3, 0), V3(3.5, 0.16, 1.5), RGB(0x1A1C20), bevel: 0)
+                self.box(V3(2.07, y0 + 0.6, 0), V3(0.06, 0.13, 0.7), RGB(0x1A1C20), bevel: 0.02)
+            case 2:
+                for x in [-1.3, 1.3] as [Float] { for z in [-0.86, 0.86] as [Float] { wheel(x, z) { self.lathe(.zero, [V2(0.2, 0.07), V2(0.19, 0.1), V2(0.1, 0.125), V2(0, 0.13)], RGB(0xD9DEE4), seg: 18, smooth: true) } } }
+                for s in [-1, 1] as [Float] {
+                    self.box(V3(s * 2.02, y0 + 0.37, 0), V3(0.24, 0.13, 1.74), RGB(0xD9DEE4), bevel: 0.05)
+                    for x in [-0.55, 0.38] as [Float] { self.box(V3(x, y0 + 0.78, s * 0.945), V3(0.15, 0.03, 0.04), RGB(0xD9DEE4), bevel: 0.01) }
+                }
+            default:
+                for z in [-0.58, 0.58] as [Float] { self.sphere(V3(2.0, y0 + 0.62, z), V3(0.22, 0.2, 0.3), RGB(0xFFF3C4), seg: 12, rings: 7); self.box(V3(-2.05, y0 + 0.66, z), V3(0.08, 0.12, 0.34), RGB(0xE5383B), bevel: 0.03) }
+            }
+        }
+        if p.size.x >= p.size.z { build() } else { at(float4x4(simd_quatf(angle: -.pi / 2, axis: V3(0, 1, 0))), build) }
+    }
+
+    /// Rounder the bigger a thing is: a pipe needs eight sides, a fountain forty.
+    static func segs(_ r: Float) -> Int { r < 0.06 ? 8 : r < 0.2 ? 12 : r < 0.6 ? 18 : r < 1.4 ? 26 : 40 }
+
+    /// A ring lying flat: `R` to the middle of the tube, `r` the tube itself.
+    func torus(_ c: V3, R: Float, r: Float, _ rgb: RGB, seg: Int = 18, tube: Int = 8, sz: Float = 1) {
+        // The profile starts and ends on the inside of the ring, where the seam in the shading faces the axis
+        let p = (0...tube).map { i -> V2 in let t = Float(i) / Float(tube) * 2 * .pi + .pi; return V2(max(0.0001, R + cos(t) * r), sin(t) * r) }
+        lathe(c, p, rgb, seg: seg, sz: sz, smooth: true)
+    }
+    /// A cylinder with a different radius at each end. `hollow` 1 scoops a bowl out of the top, 2 a straight-sided basin.
+    func frustum(_ c: V3, r0: Float, r1: Float, h: Float, _ rgb: RGB, seg: Int, bevel: Float = 0, hollow: UInt8 = 0) {
+        let b = min(bevel, min(r0, r1, h / 2) * 0.3), y = h / 2
+        var p = b > 0.001 ? [V2(0, -y), V2(r0 - b, -y), V2(r0, -y + b), V2(r1, y - b), V2(r1 - b, y)] : [V2(0, -y), V2(r0, -y), V2(r1, y)]
+        switch hollow {
+        case 1: let t = max(min(0.09, r1 * 0.2), b + 0.01), d = min(h * 0.7, r1 * 0.6); p += [V2(r1 - t, y), V2((r1 - t) * 0.55, y - d * 0.8), V2(0, y - d)]
+        case 2: let t = max(min(0.24, r1 * 0.3), b + 0.01), d = h * 0.6; p += [V2(r1 - t, y), V2(r1 - t - 0.02, y - d), V2(0, y - d)]
+        default: p.append(V2(0, y))
+        }
+        lathe(c, p, rgb, seg: seg)
+    }
+
     func append(_ p: Prim) {
         pattern = Float(p.pattern.rawValue)
         accent = 0
         let h = p.size / 2, c = p.color.linear
-        let m = float4x4(translation: p.pos) * float4x4(simd_quatf(angle: p.yaw, axis: V3(0, 1, 0)))
+        let m = float4x4(translation: p.pos) * float4x4(simd_quatf(angle: p.yaw, axis: V3(0, 1, 0)) * simd_quatf(angle: p.pitch, axis: V3(1, 0, 0)) * simd_quatf(angle: p.roll, axis: V3(0, 0, 1)))
         switch p.kind {
         case .box: at(m) { box(.zero, p.size, p.color, bevel: p.bevel) }
-        case .cylinder: cylinder(p.pos, r: h.x, h: p.size.y, p.color, seg: h.x > 1.2 ? 28 : 12, bevel: min(0.04, h.x * 0.2))
-        case .cone: at(m) { if p.finish == .foliage { needles(p) }; lathe(.zero, [V2(0, -h.y), V2(h.x, -h.y), V2(h.x * 0.12, h.y), V2(0, h.y)], p.finish == .foliage ? p.color.scaled(0.6) : p.color, seg: 12) }
-        case .sphere: let big = simd_reduce_max(p.size) > 1.5; sphere(p.pos, p.size, p.color, seg: big ? 32 : 14, rings: big ? 20 : 9)
+        case .cylinder: at(m) { cylinder(.zero, r: h.x, h: p.size.y, p.color, seg: Mesh.segs(h.x), bevel: min(0.04, h.x * 0.2), sz: h.x > 0 ? h.z / h.x : 1) }
+        case .frustum: at(m) { frustum(.zero, r0: h.x, r1: h.z, h: p.size.y, p.color, seg: Mesh.segs(max(h.x, h.z)), bevel: p.bevel, hollow: p.axis) }
+        case .torus: at(m) { torus(.zero, R: h.x - h.y, r: h.y, p.color, seg: Mesh.segs(h.x), tube: h.y < 0.05 ? 6 : 10, sz: h.x > 0 ? h.z / h.x : 1) }
+        case .car: at(m) { car(p) }
+        case .cone: at(m) { if p.finish == .foliage { needles(p) }; lathe(.zero, [V2(0, -h.y), V2(h.x, -h.y), V2(h.x * 0.12, h.y), V2(0, h.y)], p.finish == .foliage ? p.color.scaled(0.6) : p.color, seg: p.finish == .foliage ? 14 : min(24, Mesh.segs(h.x))) }
+        case .sphere: let d = simd_reduce_max(p.size), big = d > 1.5, small = d < 0.3; at(m) { sphere(.zero, p.size, p.color, seg: big ? 32 : small ? 10 : 18, rings: big ? 20 : small ? 6 : 11) }
         case .blob: at(m) { let leafy = p.finish == .foliage && p.size.y > 0.2; blob(.zero, leafy ? p.size * 0.86 : p.size, leafy ? p.color.scaled(0.62) : p.color, seed: p.pos.x * 1.3 + p.pos.z * 0.7); if p.finish == .foliage { leaves(p) } }
         case .grass:
             at(m) {

@@ -52,7 +52,7 @@ Snacks are how you heal: eating one refills your vest. They lie around town and 
 `web/` compiles the same Swift, both `Sources/Core` and most of `Sources/App`, to WebAssembly. Only the edges are new.
 
 - `web/Sources` stands in for the parts of simd, SceneKit and UIKit that the game uses, and lists what to draw each frame. `Game.swift` is what the page calls.
-- `web/site` is the page: a WebGL 2 renderer with the sky, surfaces and tone curve ported from Metal (`forge.js`, `gl.js`), plus the HUD, menus, sound and input.
+- `web/site` is the page: a WebGL 2 renderer with the sky, surface shading and tone curve ported from Metal (`forge.js`, `gl.js`), plus the HUD, menus, sound and input. The surface maps themselves are not ported: the build copies them out of `Forge.metal` (`web/tools/surfaces.mjs`).
 - It leaves out Play together, gyro aiming, motion blur and the closest character detail level.
 
 ```sh

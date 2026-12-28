@@ -51,7 +51,7 @@ in vec2 vPat; in vec2 vSeed; void main() {
 const COMMON = METAL + `
 in vec3 vPos, vNrm, wPos, wNrm; in vec4 vCol; in vec2 vPat; in float vFade; flat in mat3 vTurn; out vec4 o;
 uniform vec3 eye, sun; uniform vec4 tint, feel, extra; uniform float time;      // feel: roughness, metalness, clear coat, normal strength. extra: grain, relief, glass, level
-uniform sampler2D sky, light, map, bumps; uniform highp sampler2DArray detail; uniform highp sampler2DArrayShadow shade; uniform mat4 cast0, cast1; uniform vec3 reachOf; uniform int soft;
+uniform sampler2D sky, light, map, bumps; uniform highp sampler2DArray detail, hues; uniform highp sampler2DArrayShadow shade; uniform mat4 cast0, cast1; uniform vec3 reachOf; uniform int soft;
 uniform sampler2D mirror; uniform vec4 glassy; uniform float cut, hazy;      // hazy: how strongly distance drains colour and contrast. glassy: height of the water that is a mirror this frame, 1 for the sea or 2 for the pond, and one pixel of the picture. cut: nothing below this height is drawn
 vec2 skyUV(vec3 d) { return vec2(fract(atan(d.x, -d.z) / 6.28318), 0.5 - asin(clamp(d.y, -1.0, 1.0)) / 3.14159); }
 float dr_hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -107,13 +107,6 @@ void main() {
 #endif
   float sh = 1.0, acc = vPat.y; vec3 accent = vec3(floor(acc / 256.0), floor(mod(acc, 256.0) / 16.0), mod(acc, 16.0)) / 15.0; accent *= accent;
   if (pat == 0) sh = 0.97 + 0.05 * dr_noise(uv * 4.0);
-  else if (pat == 1) { float v = uv.y * 5.5; sh = mix(0.90, 1.03, fract(v)); sh = mix(sh, 1.0, smoothstep(0.3, 0.8, fwidth(v))); sh *= 1.0 - 0.35 * dr_line(v, 0.04); }
-  else if (pat == 2) { vec2 b = vec2(uv.x * 4.0, uv.y * 11.0); b.x += 0.5 * mod(floor(b.y), 2.0); float n = dr_hash(floor(b)); sh = 0.84 + 0.28 * n; float m = max(dr_line(b.x, 0.03), dr_line(b.y, 0.07)); c = mix(c * sh, vec3(0.62, 0.56, 0.49), m * 0.75); sh = 1.0; }
-  else if (pat == 3) { vec2 b = an.y > 0.7 ? uv.yx : uv; float v = b.y * 5.0, n = dr_hash(vec2(floor(v), 3.0)); sh = 0.86 + 0.24 * n + 0.10 * (dr_noise(vec2(b.x * 1.5, v * 7.0)) - 0.5); sh *= 1.0 - 0.45 * dr_line(v, 0.045); }
-  else if (pat == 4) { vec2 b = vec2((an.x > an.z ? vPos.z : vPos.x) * 3.0, vPos.y * 5.0); b.x += 0.5 * mod(abs(floor(b.y)), 2.0); sh = 0.82 + 0.3 * dr_hash(floor(b)); sh *= mix(1.0, 0.8 + 0.25 * fract(b.y), 1.0 - smoothstep(0.3, 0.8, fwidth(b.y))); sh *= 1.0 - 0.25 * dr_line(b.x, 0.04); }
-  else if (pat == 5) { vec2 b = uv * 1.6; sh = 0.95 + 0.08 * dr_hash(floor(b)); sh *= 1.0 - 0.28 * max(dr_line(b.x, 0.02), dr_line(b.y, 0.02)); }
-  else if (pat == 6) sh = 0.90 + 0.12 * dr_noise(uv * 3.0) + 0.06 * dr_noise(uv * 17.0);
-  else if (pat == 7) { float v = (an.y > 0.7 ? vPos.x : uv.x) * 5.0; sh = 1.0 + 0.16 * sin(v * 6.2832) * (1.0 - smoothstep(0.2, 0.7, fwidth(v))); }
   else if (pat == 8) { float v = (an.x > an.z && an.y < 0.7 ? vPos.z : vPos.x) * 1.6; c = mix(c, vec3(0.93, 0.9, 0.84), smoothstep(-0.05, 0.05, sin(v * 6.2832))); }
   else if (pat == 10) sh = 0.72 + 0.6 * (dr_noise(uv * 5.0) * 0.6 + dr_noise(uv * 13.0) * 0.4);
   else if (pat == 11) { vec2 b = floor(uv * 0.9); sh = mod(abs(b.x + b.y), 2.0) < 0.5 ? 1.0 : 0.86; }
@@ -125,14 +118,19 @@ void main() {
   c *= sh; vec3 n = normalize(wNrm); float rough = feel.x, metal = feel.y;
   if (extra.z > 0.5) { vec2 q = vPos.xz * 1.7; n = normalize(n + 0.05 * vec3(sin(q.x * 2.0 + time * 1.7) + sin(q.y * 3.1 - time * 1.3), 0.0, cos(q.y * 2.4 + time * 1.5))); }
   if (vPat.x < 50.0) { // shared detail maps: normals, roughness and fine colour on the same grid as the pattern
-    int lay = pat >= 1 && pat <= 8 ? pat : pat == 10 ? 10 : pat == 11 ? 5 : int(extra.x + 0.5);
+    int lay = pat >= 1 && pat <= 8 ? pat : pat == 10 ? 10 : pat == 11 ? 5 : pat >= 12 && pat <= 17 ? pat + 5 : int(extra.x + 0.5); bool thing = lay == 14 || lay == 15 || lay >= 21;      // a thing you hold, not a thing that stands in the weather
     vec3 T = an.y > 0.7 ? vec3(1.0, 0.0, 0.0) : (an.x > an.z ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)), B = an.y > 0.7 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0); vec2 q = uv;
-    if (pat == 3 && an.y > 0.7) { q = uv.yx; vec3 t = T; T = B; B = t; }
+    if ((pat == 3 || pat == 17) && an.y > 0.7) { q = uv.yx; vec3 t = T; T = B; B = t; }
     if (pat == 4) { bool side = an.x > an.z; q = vec2(side ? vPos.z : vPos.x, vPos.y); T = side ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0); B = vec3(0.0, 1.0, 0.0); }
     vec4 dt = texture(detail, vec3(q / tiles[lay], float(lay))); vec2 nn = (dt.xy * 2.0 - 1.0) * extra.y; nn *= step(0.006, abs(nn)); vec3 on = normalize(vNrm), bend = T * nn.x + B * nn.y;
-    c *= mix(1.0, dt.a * 2.0, lay < 14 ? 0.85 : 1.0); rough = lay == int(extra.x + 0.5) ? saturate(rough * dt.b * 1.18) : (rough < 0.5 ? dt.b * 0.62 : dt.b);
+    vec4 hu = texture(hues, vec3(q / tiles[lay], float(lay))); c = c * dt.a * 2.0 * (1.0 - hu.a) + hu.rgb * hu.rgb;      // mortar, bare wood, rust, moss: colours the surface brings of its own
+    rough = lay == int(extra.x + 0.5) ? saturate(rough * dt.b * 1.18) : (rough < 0.5 ? dt.b * 0.62 : dt.b);
+    if (!thing && lay != 10 && wear > 0.0) {      // no wall is one colour: patches a few metres across hide the repeat, and rain leaves runs down anything upright
+      c *= 1.0 + wear * 0.22 * (dr_noise(uv * 0.23 + 3.1) * 0.6 + dr_noise(uv * 0.71) * 0.4 - 0.5);
+      if (an.y < 0.7) { float run = smoothstep(0.26, 0.60, dr_noise(vec2(uv.x * 2.6, uv.y * 0.22)) * dr_noise(vec2(uv.x * 9.0, uv.y * 0.5 + 7.0))) * wear; c *= 1.0 - 0.17 * run; rough = min(1.0, rough + 0.10 * run); }
+    }
     if (wear > 0.0 && extra.z < 0.5 && pat != 10) { // nothing is clean: one map of wear, turned off the pattern's grid so the two never line up
-      vec4 w = texture(detail, vec3(vec2(q.x * 0.8 + q.y * 0.6, q.y * 0.8 - q.x * 0.6) / (lay >= 14 ? 0.35 : 3.7), 16.0)); float shiny = 1.0 - smoothstep(0.3, 0.62, rough), grime = w.a * wear, smear = (w.b - 0.5) * wear;
+      vec4 w = texture(detail, vec3(vec2(q.x * 0.8 + q.y * 0.6, q.y * 0.8 - q.x * 0.6) / (thing ? 0.35 : 3.7), 16.0)); float shiny = 1.0 - smoothstep(0.3, 0.62, rough), grime = w.a * wear, smear = (w.b - 0.5) * wear;
       vec2 sc = (w.xy * 2.0 - 1.0) * wear * (0.25 + shiny); sc *= step(0.006, abs(sc)); bend += (T * 0.8 + B * 0.6) * sc.x + (B * 0.8 - T * 0.6) * sc.y;      // scuffs show most on what shines
       rough = clamp(rough + smear * mix(0.14, 0.36, shiny) + grime * mix(0.06, 0.30, shiny), 0.045, 1.0);      // smears and dirt dull a polished surface far more than a rough one
       c = mix(c, c * vec3(0.60, 0.50, 0.40), grime * metal * 0.5) * (1.0 - grime * mix(0.12, 0.26, metal)); metal *= 1.0 - grime * 0.6;      // where metal has tarnished it is no longer bare metal
@@ -153,10 +151,14 @@ void main() {
   float grey = 1.0 - smoothstep(0.02, 0.07, max(abs(c.r - c.g), abs(c.g - c.b))); grey *= 1.0 - smoothstep(0.16, 0.26, c.g); vec2 ps = vec2(p.x * 0.81 + p.y * 0.59, p.y * 0.81 - p.x * 0.59);
   float stone = near > 0.0 && grey > 0.0 ? smoothstep(0.62, 0.86, dr_noise(ps * 61.0 + dr_noise(p * 23.0) * 3.0)) * 0.45 - smoothstep(0.55, 0.9, dr_noise(ps.yx * 43.0 + dr_noise(p * 17.0) * 3.0)) * 0.26 : 0.0, seam = 1.0 - smoothstep(0.0, 0.035, abs(dr_noise(p * 0.55 + dr_noise(p * 2.3) * 0.35) - 0.5));
   c *= 1.0 + grey * (near * stone - seam * 0.32 * smoothstep(0.35, 0.6, dr_noise(p * 0.13))); c *= mix(1.0, 0.92 + 0.16 * fine, near) * (0.88 + 0.24 * broad);
-  float sandy = (1.0 - g) * (1.0 - grey) * smoothstep(0.10, 0.26, c.r - c.b) * smoothstep(0.38, 0.55, c.r); vec2 pr = vec2(p.x * 0.866 - p.y * 0.5, p.x * 0.5 + p.y * 0.866); float mx = smoothstep(0.35, 0.65, dr_noise(p * 0.31));
-  vec4 dg = mix(texture(detail, vec3(p / 2.6, 9.0)), texture(detail, vec3(pr / 3.7, 9.0)), mx), da = texture(detail, vec3(p / 2.4, 12.0)), ds = mix(texture(detail, vec3(p / 2.2, 11.0)), texture(detail, vec3(pr / 3.1, 11.0)), mx), de = texture(detail, vec3(p / 2.5, 13.0));
-  vec4 dt = mix(mix(mix(de, ds, sandy), da, grey), dg, g); vec2 nn = dt.xy * 2.0 - 1.0;
-  put(lit(c * dt.a * 2.0, normalize(normalize(wNrm) + vec3(nn.x, 0.0, nn.y)), dt.b, 0.0, 0.0, 0.0), 1.0);
+  // A second painting says where the ground is paved and where it is beach
+  vec3 kd = texture(bumps, vPat).rgb; float paved = kd.r * (1.0 - grey) * (1.0 - g), sandy = kd.g * (1.0 - g) * (1.0 - grey) * (1.0 - paved); vec2 pr = vec2(p.x * 0.866 - p.y * 0.5, p.x * 0.5 + p.y * 0.866); float mx = smoothstep(0.35, 0.65, dr_noise(p * 0.31));
+  vec4 dg = mix(texture(detail, vec3(p / 2.6, 9.0)), texture(detail, vec3(pr / 3.7, 9.0)), mx), da = texture(detail, vec3(p / 2.4, 12.0)), ds = mix(texture(detail, vec3(p / 2.2, 11.0)), texture(detail, vec3(pr / 3.1, 11.0)), mx), de = texture(detail, vec3(p / 2.5, 13.0)), dp = texture(detail, vec3(p / 2.4, 17.0));
+  vec4 dt = mix(mix(mix(mix(de, ds, sandy), dp, paved), da, grey), dg, g); vec2 nn = dt.xy * 2.0 - 1.0; c *= dt.a * 2.0;
+  // The colours of whichever is on top here, fading out where one kind of ground gives way to another
+  float top = max(max(g, grey), max(paved, sandy)), earth = (1.0 - g) * (1.0 - grey) * (1.0 - paved) * (1.0 - sandy); vec3 at = g >= top ? vec3(p / 2.6, 9.0) : grey >= top ? vec3(p / 2.4, 12.0) : paved >= top ? vec3(p / 2.4, 17.0) : vec3(p / 2.2, 11.0); if (earth > top) { at = vec3(p / 2.5, 13.0); top = earth; }
+  vec4 hu = texture(hues, at); hu *= smoothstep(0.5, 0.8, top); c = c * (1.0 - hu.a) + hu.rgb * hu.rgb;
+  put(lit(c, normalize(normalize(wNrm) + vec3(nn.x, 0.0, nn.y)), dt.b, 0.0, 0.0, 0.0), 1.0);
 }`,
   sea: `
 vec2 waves(vec2 p, float t) { vec2 d = vec2(0.0), q = p; float a = 1.0, f = 0.55; mat2 r = mat2(0.80, 0.60, -0.60, 0.80); for (int i = 0; i < 5; i++) { float ph = q.x * f + t * sqrt(f * 9.8) * 0.45 + sin(q.y * f * 0.6 + float(i)); d += a * vec2(cos(ph), 0.35 * cos(ph + q.y * f)); q = r * q; f *= 1.83; a *= 0.72; } return d; }
@@ -258,7 +260,7 @@ export class Renderer {
     if (!gl) throw new Error('This browser has no WebGL 2.'); this.canvas = canvas;
     if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('This graphics card cannot draw in high dynamic range.');
     this.aniso = gl.getExtension('EXT_texture_filter_anisotropic'); this.slow = /SwiftShader|llvmpipe|Software/i.test(gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER));
-    const l = Math.hypot(...SUN); this.sun = SUN.map(x => x / l); this.meshes = new Map(); this.mats = []; this.images = new Map(); this.drawings = new Map(); this.quality = 2; this.zoom = 1; this.stats = {}; this.fx = { shafts: 1, wear: 1, mirror: 1, depth: 1, focus: 1 };      // strengths, so one effect can be turned down or off
+    const l = Math.hypot(...SUN); this.sun = SUN.map(x => x / l); this.meshes = new Map(); this.mats = []; this.images = new Map(); this.drawings = new Map(); this.quality = 2; this.zoom = 1; this.stats = {}; this.fx = { shafts: 1, wear: 1, mirror: 1, depth: 1, focus: 1, eye: null };      // strengths, so one effect can be turned down or off
     // Programs compile side by side while the sky is painted
     const tiles = `const vec2 tiles[${TILES.length}] = vec2[${TILES.length}](${TILES.map(t => `vec2(${t[0].toFixed(4)}, ${t[1].toFixed(4)})`)});`, make = (k, d = '') => { const defs = (SKINNED.has(k) ? '#define SKIN\n' : '') + (k === 'foliage' ? '#define SWAY\n#define LEAFY\n' : '') + d; return compile(gl, vertex(defs), V + 'precision highp sampler2DArray;\n' + defs + COMMON + tiles + FRAGMENTS[k], k); };
     this.pending = Object.fromEntries(LOOKS.map(k => [k, make(k)])); this.pending.skin = make('person', '#define SKINTONE\n');
@@ -301,7 +303,8 @@ export class Renderer {
     if (look === 'sign') { const c = document.createElement('canvas'); c.width = 1024; c.height = 96; const x = c.getContext('2d'); x.font = '900 86px ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", Nunito, system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; const w = x.measureText(text).width; x.translate(512, 52); x.scale(Math.min(1000 / w, 1.5), 1); x.fillStyle = '#fff'; x.fillText(text, 0, 0); m.map = gl.createTexture(); this.upload(m.map, c, true, gl.CLAMP_TO_EDGE); }
     else if (v[13] > 0) { m.map = gl.createTexture(); this.upload(m.map, this.drawings.get(v[13]), true, gl.CLAMP_TO_EDGE); }
     else if (text) m.map = this.images.get(text);
-    if (bumps) { m.bumps = this.images.get(bumps); m.feel[3] = v[14]; }
+    if (bumps?.startsWith('#')) { m.bumps = gl.createTexture(); this.upload(m.bumps, this.drawings.get(+bumps.slice(1)), false, gl.CLAMP_TO_EDGE); }      // the ground's second painting: what kind of ground lies where
+    else if (bumps) { m.bumps = this.images.get(bumps); m.feel[3] = v[14]; }
     m.clear = m.tint[3] < 0.999 || m.add || !m.write || look === 'soak';
   }
 
@@ -326,8 +329,9 @@ export class Renderer {
   }
   /// ints: mesh, part, material, flags, bone row, order. floats: 3x4 matrix, opacity.
   draw(n, ints, floats, bones, cam, time) {
-    const gl = this.gl; this.resize(); const T = this.targets, Q = QUALITY[this.quality], [px, py, pz, x, y, z, w, fov, near] = cam;
-    const R = [1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)], U = [2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)], B = [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)];
+    const gl = this.gl; this.resize(); const T = this.targets, Q = QUALITY[this.quality]; let [px, py, pz, x, y, z, w, fov, near] = cam;
+    let R = [1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)], U = [2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)], B = [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)];
+    if (this.fx.eye) { const e = this.fx.eye; [px, py, pz] = e; B = norm([e[0] - e[3], e[1] - e[4], e[2] - e[5]]); R = norm(cross([0, 1, 0], B)); U = cross(B, R); if (e[6]) fov = e[6]; }      // for captures: hold the camera at one point, looking at another
     const k = 1 / Math.tan(fov * Math.PI / 360), a = T.w / T.h, far = 3000, zz = (far + near) / (near - far), zt = 2 * far * near / (near - far), dot = v => -(v[0] * px + v[1] * py + v[2] * pz);
     const view = [R[0], U[0], B[0], 0, R[1], U[1], B[1], 0, R[2], U[2], B[2], 0, dot(R), dot(U), dot(B), 1], proj = [k / a, 0, 0, 0, 0, k, 0, 0, 0, 0, zz, -1, 0, 0, zt, 0], vp = mul(proj, view);
     if (bones.length) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.boneTex); const rows = Math.ceil(bones.length / 4 / 768), pad = (this.pad ??= new Float32Array(768 * 4 * 16)); pad.set(bones); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 768, Math.min(rows, 16), gl.RGBA, gl.FLOAT, pad); }
@@ -377,9 +381,9 @@ export class Renderer {
     }
     gl.disable(gl.POLYGON_OFFSET_FILL);
 
-    tex(1, gl.TEXTURE_2D, this.sky); tex(2, gl.TEXTURE_2D, this.light); tex(3, gl.TEXTURE_2D_ARRAY, this.detail); tex(4, gl.TEXTURE_2D_ARRAY, this.shadow); const half = m => mul([0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0.5, 0, 0.5, 0.5, 0.5, 1], m), c0 = half(boxes[0].m), c1 = half(boxes[1].m), ready = new Set(); let on = null, last = null, shot = { vp, y: py, cut: -1e9, kind: wet ? kind : 0 };
+    tex(1, gl.TEXTURE_2D, this.sky); tex(2, gl.TEXTURE_2D, this.light); tex(3, gl.TEXTURE_2D_ARRAY, this.detail); tex(9, gl.TEXTURE_2D_ARRAY, this.hues); tex(4, gl.TEXTURE_2D_ARRAY, this.shadow); const half = m => mul([0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0.5, 0, 0.5, 0.5, 0.5, 1], m), c0 = half(boxes[0].m), c1 = half(boxes[1].m), ready = new Set(); let on = null, last = null, shot = { vp, y: py, cut: -1e9, kind: wet ? kind : 0 };
     const use = m => {
-      if (on !== m.prog) { on = m.prog; const { p, u } = this.prog[on]; gl.useProgram(p); if (!ready.has(on)) { ready.add(on); gl.uniformMatrix4fv(u.viewProj, false, shot.vp); gl.uniform1f(u.time, time); gl.uniform3f(u.eye, px, shot.y, pz); gl.uniform1f(u.cut, shot.cut); gl.uniform1f(u.hazy, this.fx.depth); gl.uniform4f(u.glassy, level, shot.kind, 1 / T.w, 1 / T.h); gl.uniform3f(u.sun, ...s); gl.uniformMatrix4fv(u.cast0, false, c0); gl.uniformMatrix4fv(u.cast1, false, c1); gl.uniform3f(u.reachOf, Q.reach[0], Q.reach[1] * 1.6, 0); gl.uniform1i(u.soft, Q.soft); gl.uniform1f(u.wear, this.fx.wear); for (const [k, i] of [['bones', 0], ['sky', 1], ['light', 2], ['detail', 3], ['shade', 4], ['map', 5], ['bumps', 6], ['mirror', 8]]) gl.uniform1i(u[k], i); } }
+      if (on !== m.prog) { on = m.prog; const { p, u } = this.prog[on]; gl.useProgram(p); if (!ready.has(on)) { ready.add(on); gl.uniformMatrix4fv(u.viewProj, false, shot.vp); gl.uniform1f(u.time, time); gl.uniform3f(u.eye, px, shot.y, pz); gl.uniform1f(u.cut, shot.cut); gl.uniform1f(u.hazy, this.fx.depth); gl.uniform4f(u.glassy, level, shot.kind, 1 / T.w, 1 / T.h); gl.uniform3f(u.sun, ...s); gl.uniformMatrix4fv(u.cast0, false, c0); gl.uniformMatrix4fv(u.cast1, false, c1); gl.uniform3f(u.reachOf, Q.reach[0], Q.reach[1] * 1.6, 0); gl.uniform1i(u.soft, Q.soft); gl.uniform1f(u.wear, this.fx.wear); for (const [k, i] of [['bones', 0], ['sky', 1], ['light', 2], ['detail', 3], ['shade', 4], ['map', 5], ['bumps', 6], ['mirror', 8], ['hues', 9]]) gl.uniform1i(u[k], i); } }
       if (last !== m) { last = m; const u = this.prog[on].u; gl.uniform4f(u.tint, ...m.tint); gl.uniform4f(u.feel, ...m.feel); gl.uniform4f(u.extra, ...m.extra); if (u.map) tex(5, gl.TEXTURE_2D, m.map ?? this.white); if (u.bumps) tex(6, gl.TEXTURE_2D, m.bumps ?? this.flatN); m.both ? gl.disable(gl.CULL_FACE) : gl.enable(gl.CULL_FACE); }
     };
     if (wet) { // mirrored, so every triangle winds the other way

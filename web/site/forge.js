@@ -1,4 +1,5 @@
-// Port of Forge.metal: a scattering sky with raymarched clouds and sixteen tiling surface maps and one of wear, made once on the graphics card.
+// Port of Forge.metal: a scattering sky with raymarched clouds, made once on the graphics card, and the tiling surface maps, which come from Forge.metal itself (surfaces.js).
+import { SURFACES } from './surfaces.js';
 
 export const METAL = `
 #define float2 vec2
@@ -10,70 +11,22 @@ export const METAL = `
 const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler3D;
 ${METAL}
-float h21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float h31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
-float wrap(float a, float n) { return a - n * floor(a / n); }
 in vec2 q; `;
 const VERT = `#version 300 es
 out vec2 q; void main() { vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); q = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
 
-const MATERIALS = HEAD + `
-uniform int layer; uniform float side; out vec4 o;
-float pn(vec2 p, vec2 n) {
-  vec2 i = floor(p), f = fract(p); f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-  vec2 a = vec2(wrap(i.x, n.x), wrap(i.y, n.y)), b = vec2(wrap(i.x + 1.0, n.x), wrap(i.y + 1.0, n.y));
-  return mix(mix(h21(a), h21(vec2(b.x, a.y)), f.x), mix(h21(vec2(a.x, b.y)), h21(b), f.x), f.y);
-}
-float pn(vec2 p, float n) { return pn(p, vec2(n)); }
-float fb(vec2 uv, vec2 n, int oct) { float a = 0.5, s = 0.0, t = 0.0; for (int i = 0; i < oct; i++) { s += a * pn(uv * n, n); t += a; a *= 0.5; n *= 2.0; } return s / t; }
-float fb(vec2 uv, float n, int oct) { return fb(uv, vec2(n), oct); }
-vec3 cells(vec2 uv, float n) {
-  vec2 p = uv * n, i = floor(p); vec3 r = vec3(9.0, 9.0, 0.0);
-  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-    vec2 g = i + vec2(x, y), w = vec2(wrap(g.x, n), wrap(g.y, n));
-    float d = length(g + 0.15 + 0.7 * vec2(h21(w), h21(w + 57.0)) - p);
-    if (d < r.x) r = vec3(d, r.x, h21(w + 19.0)); else if (d < r.y) r.y = d;
-  }
-  return r;
-}
-float groove(float x, float w) { float d = abs(fract(x - 0.5) - 0.5); return 1.0 - smoothstep(w * 0.4, w, d); }
-vec3 surfaceAt(int l, vec2 uv) {
-  if (l == 0) { float a = fb(uv, 24.0, 4), b = fb(uv, 4.0, 3); return vec3(a * 0.0011, 0.96 + 0.08 * b, 0.70 + 0.32 * fb(uv, 9.0, 4)); }
-  if (l == 1) { float v = uv.y * 8.0, f = fract(v), id = floor(v), g = fb(uv + vec2(id * 0.37, 0.0), vec2(3.0, 150.0), 3); return vec3((1.0 - f) * 0.013 + g * 0.0013, (0.93 + 0.13 * g) * (1.0 - 0.45 * smoothstep(0.90, 1.0, f)), 0.52 + 0.30 * g); }
-  if (l == 2) { vec2 b = vec2(uv.x * 8.0, uv.y * 16.0); b.x += 0.5 * mod(floor(b.y), 2.0); float m = max(groove(b.x, 0.045), groove(b.y, 0.10)), n = fb(uv, 48.0, 4), id = h21(vec2(wrap(floor(b.x), 8.0), floor(b.y)));
-    return vec3((1.0 - m) * (0.007 + 0.003 * id) + n * 0.0032, (0.86 + 0.28 * n) * (1.0 - 0.25 * m), 0.74 + 0.22 * n); }
-  if (l == 3) { float v = uv.y * 8.0, id = floor(v), g = fb(uv + vec2(h21(vec2(id, 5.0)), 0.0), vec2(3.0, 128.0), 4), k = fb(uv, vec2(4.0, 24.0), 3), gap = groove(v, 0.05), nail = 1.0 - smoothstep(0.004, 0.008, length(vec2(fract(uv.x * 2.0) - 0.06, (fract(v) - 0.5) * 0.2)));
-    return vec3((1.0 - gap) * 0.010 + g * 0.0030 - nail * 0.002, (0.74 + 0.44 * g) * (0.90 + 0.2 * k) * (1.0 - 0.5 * gap) * (1.0 - 0.4 * nail), 0.56 + 0.36 * g); }
-  if (l == 4) { vec2 b = vec2(uv.x * 6.0, uv.y * 8.0); b.x += 0.5 * mod(floor(b.y), 2.0); float f = fract(b.y), id = h21(vec2(wrap(floor(b.x), 6.0), floor(b.y) + 3.0)), n = fb(uv, 90.0, 3);
-    return vec3((1.0 - f) * 0.016 + id * 0.005 + n * 0.0025 - groove(b.x, 0.045) * 0.010, (0.82 + 0.34 * n) * (1.0 - 0.4 * smoothstep(0.88, 1.0, f)), 0.82 + 0.14 * n); }
-  if (l == 5) { vec2 b = uv * 4.0; float m = max(groove(b.x, 0.022), groove(b.y, 0.022)), n = fb(uv, 12.0, 3); vec2 t = vec2(h21(floor(b)), h21(floor(b) + 9.0)) - 0.5, k = fract(b) - 0.5;
-    return vec3((1.0 - m) * 0.005 + dot(t, k) * 0.0025 + n * 0.0006, (0.95 + 0.09 * n) * (1.0 - 0.3 * m), mix(0.20 + 0.16 * n, 0.85, m)); }
-  if (l == 6) { float n = fb(uv, 6.0, 5), f = fb(uv, 110.0, 2); vec3 c = cells(uv, 42.0); float pit = (1.0 - smoothstep(0.10, 0.22, c.x)) * step(0.78, c.z); return vec3(n * 0.004 + f * 0.0010 - pit * 0.0030, (0.86 + 0.26 * n) * (1.0 - 0.35 * pit), 0.70 + 0.26 * f); }
-  if (l == 7) { float v = uv.x * 8.0, n = fb(uv, 14.0, 4); return vec3(0.011 * sin(v * 6.2832) + n * 0.0004, 0.92 + 0.14 * n, 0.30 + 0.30 * n); }
-  if (l == 8) { vec2 t = uv * 96.0; float w0 = mod(floor(t.x) + floor(t.y), 2.0); vec2 k = abs(fract(t) - 0.5); float w = w0 < 0.5 ? (1.0 - k.y * 1.6) : (1.0 - k.x * 1.6), n = fb(uv, 5.0, 3); return vec3(w * 0.0006 + n * 0.004, 0.84 + 0.18 * w, 0.82 + 0.12 * n); }
-  if (l == 9) { float s = 0.0, tone = 0.0; for (int k = 0; k < 3; k++) { vec2 w = vec2(fb(uv, 8.0 + float(k), 2), fb(uv.yx, 9.0 + float(k), 2)) * 0.05, p = uv + w, n = k == 0 ? vec2(230.0, 46.0) : k == 1 ? vec2(210.0, 40.0) : vec2(150.0, 44.0);
-      float b = pn((k == 0 ? p : k == 1 ? p.yx : vec2(p.x + p.y, p.x - p.y)) * n, n); if (b > s) { s = b; tone = h21(vec2(float(k), 4.0)); } }
-    float c = fb(uv, 6.0, 4); return vec3(s * 0.016 + c * 0.03, (0.36 + 0.86 * s) * (0.84 + 0.32 * c) * (0.96 + 0.08 * tone), 0.70 + 0.24 * (1.0 - s)); }
-  if (l == 10) { float n = fb(uv, 9.0, 4); vec3 c = cells(uv, 14.0); return vec3((1.0 - c.x) * 0.02 + n * 0.02, 0.74 + 0.40 * n * (1.2 - 0.5 * c.x), 0.52 + 0.30 * n); }
-  if (l == 11) { float w = fb(uv, 5.0, 4), r = 0.5 + 0.5 * sin((uv.y * 11.0 + w * 1.5) * 6.2832), g = pn(uv * 480.0, 480.0), c = fb(uv, 16.0, 3); return vec3(r * 0.0075 + c * 0.018 + g * 0.0016, 0.86 + 0.14 * g + 0.08 * (c - 0.5) - 0.05 * (1.0 - r), 0.80 + 0.18 * g); }
-  if (l == 12) { vec3 c = cells(uv, 110.0), d = cells(uv + 0.37, 62.0); float n = fb(uv, 7.0, 4), s = smoothstep(0.52, 0.18, c.x), e = smoothstep(0.45, 0.2, d.x) * step(0.6, d.z), crack = 1.0 - smoothstep(0.0, 0.03, abs(fb(uv, 4.0, 5) - 0.5));
-    return vec3(max(s * 0.0026, e * 0.0042) - crack * 0.005, (0.72 + 0.42 * s * c.z + 0.5 * e * d.z) * (0.86 + 0.28 * n) * (1.0 - 0.45 * crack), 0.66 + 0.26 * (1.0 - s * 0.7)); }
-  if (l == 13) { vec3 c = cells(uv, 40.0); float n = fb(uv, 10.0, 5), p = smoothstep(0.5, 0.15, c.x) * step(0.55, c.z); return vec3(n * 0.010 + p * 0.004, 0.84 + 0.28 * n + 0.10 * p * (c.z - 0.6), 0.78 + 0.18 * n); }
-  if (l == 14) { float g = pn(uv * 170.0, 170.0), s = fb(uv, vec2(3.0, 90.0), 3); return vec3(g * 0.000035, 0.985 + 0.03 * g, 0.88 + 0.16 * fb(uv, 7.0, 4) + 0.06 * smoothstep(0.72, 0.8, s)); }
-  if (l == 15) { float s = pn(uv * vec2(6.0, 420.0), vec2(6.0, 420.0)), n = fb(uv, 6.0, 4); return vec3(s * 0.00004, 0.95 + 0.08 * s, 0.72 + 0.34 * n + 0.18 * s); }
-  // Wear, laid over every other surface. x: scuffs cut into it, y: grime (stored halved), z: smears, 0.5 meaning none
-  float a = pn(uv * vec2(5.0, 96.0), vec2(5.0, 96.0)), b = pn(uv.yx * vec2(4.0, 84.0), vec2(4.0, 84.0)), d = pn(vec2(uv.x + uv.y, uv.x - uv.y) * vec2(3.0, 70.0), vec2(3.0, 70.0)), s = min(smoothstep(0.80, 0.90, a) + smoothstep(0.82, 0.90, b) + smoothstep(0.82, 0.90, d), 1.0);
-  vec3 c = cells(uv, 23.0); float g = max(smoothstep(0.52, 0.74, fb(uv + 0.31, 4.0, 5)) * (0.6 + 0.4 * fb(uv, 30.0, 2)), (1.0 - smoothstep(0.05, 0.16, c.x)) * step(0.7, c.z) * 0.8);
-  return vec3(-s * 0.0006, g * 2.0, fb(uv, 3.0, 4) * 0.6 + fb(uv, vec2(2.0, 11.0), 3) * 0.4);
-}
-uniform vec2 tile;
+const MATERIALS = HEAD + SURFACES + `
+uniform int layer, hues; uniform float side; out vec4 o;
 void main() {
-  float e = 1.0 / side; vec2 uv = gl_FragCoord.xy * e; vec3 c = surfaceAt(layer, uv);
-  float dx = surfaceAt(layer, fract(uv + vec2(e, 0.0))).x - surfaceAt(layer, fract(uv - vec2(e, 0.0) + 1.0)).x, dy = surfaceAt(layer, fract(uv + vec2(0.0, e))).x - surfaceAt(layer, fract(uv - vec2(0.0, e) + 1.0)).x;
-  vec2 g = vec2(dx, dy) / (2.0 * e * tile); vec3 n = normalize(vec3(-clamp(g, -1.6, 1.6), 1.0));
-  o = vec4(n.xy * 0.5 + 0.5, saturate(c.z), saturate(c.y * 0.5));
+  float e = 1.0 / side; vec2 uv = gl_FragCoord.xy * e;
+  if (hues == 1) { vec4 s = vec4(0.0); for (int k = 0; k < 4; k++) s += surfaceAt(layer, (floor(gl_FragCoord.xy) + 0.25 + 0.5 * vec2(k & 1, k >> 1)) * e).over; s *= 0.25; o = vec4(sqrt(s.rgb), s.a); return; }      // the surface's own colours, at half the size
+  Surf c = surfaceAt(layer, uv);
+  float dx = surfaceAt(layer, fract(uv + vec2(e, 0.0))).h - surfaceAt(layer, fract(uv - vec2(e, 0.0) + 1.0)).h, dy = surfaceAt(layer, fract(uv + vec2(0.0, e))).h - surfaceAt(layer, fract(uv - vec2(0.0, e) + 1.0)).h;
+  vec2 g = vec2(dx, dy) / (2.0 * e * tileOf(layer)); vec3 n = normalize(vec3(-clamp(g, -1.6, 1.6), 1.0));
+  o = vec4(n.xy * 0.5 + 0.5, saturate(c.r), saturate(c.lum * 0.5));
 }`;
-export const TILES = [[1.5, 1.5], [1.6, 1.4545], [2, 1.4545], [2, 1.6], [2, 1.6], [2.5, 2.5], [3, 3], [1.6, 1.6], [0.35, 0.35], [2.6, 2.6], [1.1, 1.1], [2.2, 2.2], [2.4, 2.4], [2.5, 2.5], [0.14, 0.14], [0.4, 0.4], [3.7, 3.7]];
+export const TILES = [[1.5, 1.5], [1.6, 1.4545], [2, 1.4545], [2, 1.6], [2, 1.6], [2.5, 2.5], [3, 3], [1.6, 1.6], [0.35, 0.35], [2.6, 2.6], [1.1, 1.1], [2.2, 2.2], [2.4, 2.4], [2.5, 2.5], [0.14, 0.14], [0.4, 0.4], [3.7, 3.7], [2.4, 2.4], [0.9, 1.8], [1.2, 1.2], [2.4, 1.6], [0.06, 0.06], [0.048, 0.048]];
 
 const NOISE = HEAD + `
 uniform float slice; out vec4 o;
@@ -88,6 +41,7 @@ void main() {
 }`;
 
 const SKY = HEAD + `
+float h21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 uniform vec3 sun; uniform vec2 size; uniform sampler3D noise; out vec4 o;
 vec2 shell(vec3 p, vec3 d, float r) { float b = dot(p, d), c = dot(p, p) - r * r, h = b * b - c; if (h < 0.0) return vec2(-1.0); h = sqrt(h); return vec2(-b - h, -b + h); }
 vec3 scatter(vec3 d) {
@@ -164,12 +118,12 @@ export function forge(gl, sun, small) {
   const fbo = gl.createFramebuffer(), vao = gl.createVertexArray(); gl.bindVertexArray(vao); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
   const started = [compile(gl, VERT, MATERIALS, 'materials'), compile(gl, VERT, NOISE, 'noise'), compile(gl, VERT, SKY, 'sky'), compile(gl, VERT, IRRADIANCE, 'irradiance')], [mat, noi, sk, irr] = started.map(c => finish(gl, c));
   const tri = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
-  // Surfaces
-  const side = small ? 256 : 512, detail = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, detail);
-  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(side) + 1, gl.RGBA8, side, side, TILES.length); gl.viewport(0, 0, side, side); gl.useProgram(mat.p); gl.uniform1f(mat.u.side, side);
-  for (let i = 0; i < TILES.length; i++) { gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, detail, 0, i); gl.uniform1i(mat.u.layer, i); gl.uniform2f(mat.u.tile, ...TILES[i]); tri(); }
-  gl.generateMipmap(gl.TEXTURE_2D_ARRAY); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-  const aniso = gl.getExtension('EXT_texture_filter_anisotropic'); if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+  // Surfaces: normals, roughness and lightness, then at half the size the colours each brings of its own
+  const side = small ? 512 : 1024, aniso = gl.getExtension('EXT_texture_filter_anisotropic'); gl.useProgram(mat.p);
+  const maps = (px, hues) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(px) + 1, gl.RGBA8, px, px, TILES.length); gl.viewport(0, 0, px, px); gl.uniform1f(mat.u.side, px); gl.uniform1i(mat.u.hues, hues);
+    for (let i = 0; i < TILES.length; i++) { gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, t, 0, i); gl.uniform1i(mat.u.layer, i); tri(); gl.flush(); }
+    gl.generateMipmap(gl.TEXTURE_2D_ARRAY); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4); return t; };
+  const detail = maps(side, 0), hues = maps(side / 2, 1);
   // Cloud noise
   const noise = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_3D, noise); gl.texStorage3D(gl.TEXTURE_3D, 1, gl.R8, 64, 64, 64);
   gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.viewport(0, 0, 64, 64); gl.useProgram(noi.p);
@@ -182,5 +136,5 @@ export function forge(gl, sun, small) {
   gl.bindTexture(gl.TEXTURE_2D, sky); gl.generateMipmap(gl.TEXTURE_2D);
   const light = panorama(32, 16, 1); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, light, 0); gl.useProgram(irr.p); gl.bindTexture(gl.TEXTURE_2D, sky); gl.uniform1i(irr.u.sky, 0); gl.uniform2f(irr.u.size, 32, 16); gl.viewport(0, 0, 32, 16); tri();
   gl.deleteTexture(noise); gl.deleteFramebuffer(fbo); for (const p of [mat, noi, sk, irr]) gl.deleteProgram(p.p);
-  return { detail, sky, light };
+  return { detail, hues, sky, light };
 }

@@ -6,7 +6,9 @@ import simd
 final class Forge {
     static let shared = Forge()
     let device: MTLDevice, queue: MTLCommandQueue, library: MTLLibrary
-    let sky: MTLTexture, cube: MTLTexture, detail: MTLTexture
+    let sky: MTLTexture, cube: MTLTexture, detail: MTLTexture, hues: MTLTexture
+    /// Surfaces in Forge.metal: the last is wear, laid over the others
+    static let layers = 23
     static let sun = -simd_act(sunTurn, V3(0, 0, -1))
     static let sunTurn = simd_quatf(angle: 0.75, axis: V3(0, 1, 0)) * simd_quatf(angle: -0.83, axis: V3(1, 0, 0))
     private var programs: [String: MTLComputePipelineState] = [:]
@@ -27,7 +29,8 @@ final class Forge {
             return device.makeTexture(descriptor: d)!
         }
         let small = Profile.shared.data.settings.quality == .low, side = small ? 512 : 1024
-        detail = texture(.type2DArray, .rgba8Unorm, side, side, layers: 17)
+        detail = texture(.type2DArray, .rgba8Unorm, side, side, layers: Self.layers)
+        hues = texture(.type2DArray, .rgba8Unorm, side / 2, side / 2, layers: Self.layers)
         sky = texture(.type2D, .rgba16Float, small ? 1024 : 2048, small ? 512 : 1024)
         cube = texture(.typeCube, .rgba16Float, 256, 256)
         let noise = texture(.type3D, .r8Unorm, 64, 64, depth: 64, mips: false)
@@ -39,7 +42,12 @@ final class Forge {
             let w = p.threadExecutionWidth; e.dispatchThreads(size, threadsPerThreadgroup: MTLSize(width: w, height: size.height == 1 ? 1 : max(1, p.maxTotalThreadsPerThreadgroup / w), depth: 1)); e.endEncoding()
         }
         func mips(_ b: MTLCommandBuffer, _ t: MTLTexture) { let e = b.makeBlitCommandEncoder()!; e.generateMipmaps(for: t); e.endEncoding() }
-        run { compute($0, "forgeMaterials", [detail], MTLSize(width: side, height: side, depth: 17)); mips($0, detail) }
+        for i in 0..<Self.layers { run { b in
+            var layer = Int32(i)
+            compute(b, "forgeMaterials", [detail], MTLSize(width: side, height: side, depth: 1)) { $0.setBytes(&layer, length: 4, index: 0) }
+            compute(b, "forgeHues", [hues], MTLSize(width: side / 2, height: side / 2, depth: 1)) { $0.setBytes(&layer, length: 4, index: 0) }
+        } }
+        run { mips($0, detail); mips($0, hues) }
         run { compute($0, "forgeNoise", [noise], MTLSize(width: 64, height: 64, depth: 64)) }
         // Bands, so no single piece of work holds the GPU for long
         let bands = 8, rows = sky.height / bands
@@ -51,11 +59,11 @@ final class Forge {
         let last = queue.makeCommandBuffer()!; mips(last, sky); compute(last, "forgeCube", [faces, sky], MTLSize(width: 256, height: 256, depth: 6)); mips(last, cube); last.commit(); last.waitUntilCompleted()
     }
 
-    /// Gives a material the shared detail maps. `layer` is the surface used where the mesh does not name a pattern.
+    /// Gives a material the shared surface maps. `layer` is the surface used where the mesh does not name a pattern.
     static func dress(_ m: SCNMaterial, layer: Float, strength: Float = 1) {
-        m.setValue(SCNMaterialProperty(contents: shared.detail), forKey: "detail"); m.setValue(NSNumber(value: layer), forKey: "grain"); m.setValue(NSNumber(value: strength), forKey: "relief"); m.setValue(NSNumber(value: wear), forKey: "wear")
+        m.setValue(SCNMaterialProperty(contents: shared.detail), forKey: "detail"); m.setValue(SCNMaterialProperty(contents: shared.hues), forKey: "hues"); m.setValue(NSNumber(value: layer), forKey: "grain"); m.setValue(NSNumber(value: strength), forKey: "relief"); m.setValue(NSNumber(value: wear), forKey: "wear")
     }
     /// How strongly smears, scuffs and grime show; 0 leaves every surface factory clean. For captures: -wear 0
     static let wear = DebugLaunch.value("wear").flatMap(Float.init) ?? 1
-    static let arguments = "#pragma arguments\ntexture2d_array<float> detail;\nfloat grain;\nfloat relief;\nfloat wear;\n"
+    static let arguments = "#pragma arguments\ntexture2d_array<float> detail;\ntexture2d_array<float> hues;\nfloat grain;\nfloat relief;\nfloat wear;\n"
 }

@@ -102,12 +102,24 @@ final class MatchRenderer {
 
     private static func foam(_ f: Family) -> SCNNode {
         let m = Mesh(), tip = RGB(0xFF7A2F)
+        /// A soft tip pointing down the barrel: a collar, a dome, and the dimple of a suction cup.
+        func head(_ z: Float, _ r: Float, _ c: RGB, seg: Int) {
+            m.at(float4x4(translation: V3(0, 0, z)) * float4x4(simd_quatf(angle: -.pi / 2, axis: V3(1, 0, 0)))) { m.lathe(.zero, [V2(r * 0.74, -r * 0.25), V2(r * 0.94, 0), V2(r, r * 0.5), V2(r * 0.9, r * 1.1), V2(r * 0.64, r * 1.5), V2(r * 0.34, r * 1.62), V2(0, r * 1.5)], c, seg: seg, smooth: true) }
+        }
         switch f {
-        case .dart: m.tube(V3(0, 0, 0.02), r: 0.022, len: 0.16, RGB(0x2F9BFF), seg: 8); m.sphere(V3(0, 0, -0.07), V3(0.058, 0.058, 0.06), tip, seg: 9, rings: 6)
-        case .jumbo: m.tube(V3(0, 0, 0.04), r: 0.052, len: 0.3, RGB(0xE63946), seg: 12); m.sphere(V3(0, 0, -0.13), V3(0.125, 0.125, 0.13), RGB(0xFFD166), seg: 12, rings: 8); for i in 0..<3 { let a = Float(i) * 2.09; m.box(V3(cos(a) * 0.06, sin(a) * 0.06, 0.15), V3(0.05, 0.05, 0.08), RGB(0xFFD166), bevel: 0.01) }
-        case .ball: m.sphere(.zero, V3(repeating: 0.13), RGB(0xFFE14D), seg: 12, rings: 8)
-        case .disc: m.cylinder(.zero, r: 0.13, h: 0.035, RGB(0x7CF24A), seg: 18, bevel: 0.01); m.cylinder(V3(0, 0.004, 0), r: 0.075, h: 0.036, RGB(0xF7F3EA), seg: 16)
-        case .rocket: m.tube(V3(0, 0, 0.08), r: 0.075, len: 0.42, RGB(0xFF7A2F), seg: 14); m.sphere(V3(0, 0, -0.14), V3(0.17, 0.17, 0.22), RGB(0xF7F3EA), seg: 14, rings: 9); for i in 0..<4 { let a = Float(i) * .pi / 2; m.box(V3(cos(a) * 0.1, sin(a) * 0.1, 0.24), V3(abs(cos(a)) * 0.12 + 0.02, abs(sin(a)) * 0.12 + 0.02, 0.12), RGB(0x24C8DB), bevel: 0.006) }
+        case .dart:
+            m.tube(V3(0, 0, 0.02), r: 0.022, len: 0.16, RGB(0x2F9BFF), seg: 12, bevel: 0.004); m.tube(V3(0, 0, 0.094), r: 0.0245, len: 0.01, RGB(0x1F78D1), seg: 12, bevel: 0.002); m.tube(V3(0, 0, 0.1005), r: 0.012, len: 0.002, RGB(0x15171B), seg: 8, bevel: 0)
+            head(-0.058, 0.03, tip, seg: 12)
+        case .jumbo:
+            m.tube(V3(0, 0, 0.04), r: 0.052, len: 0.3, RGB(0xE63946), seg: 16, bevel: 0.008); for z in [-0.04, 0.1] as [Float] { m.tube(V3(0, 0, z), r: 0.054, len: 0.014, RGB(0xF7F3EA), seg: 16, bevel: 0.003) }
+            head(-0.108, 0.064, RGB(0xFFD166), seg: 16); for i in 0..<3 { let a = Float(i) * 2.09; m.box(V3(cos(a) * 0.06, sin(a) * 0.06, 0.15), V3(0.05, 0.05, 0.08), RGB(0xFFD166), bevel: 0.012) }
+        case .ball:
+            m.sphere(.zero, V3(repeating: 0.13), RGB(0xFFE14D), seg: 16, rings: 10); m.torus(.zero, R: 0.0635, r: 0.0035, axis: 1, RGB(0xE0B92C), seg: 16, pipe: 4)       // the seam where its two halves were moulded
+        case .disc:
+            m.cylinder(.zero, r: 0.13, h: 0.035, RGB(0x7CF24A), seg: 24, bevel: 0.012); m.cylinder(V3(0, 0.004, 0), r: 0.075, h: 0.036, RGB(0xF7F3EA), seg: 20, bevel: 0.004); m.torus(V3(0, 0.014, 0), R: 0.104, r: 0.006, axis: 1, RGB(0x5FD531), seg: 24, pipe: 4)
+        case .rocket:
+            m.tube(V3(0, 0, 0.08), r: 0.075, len: 0.42, RGB(0xFF7A2F), seg: 18, bevel: 0.01); for z in [-0.06, 0.2] as [Float] { m.tube(V3(0, 0, z), r: 0.078, len: 0.022, RGB(0xF7F3EA), seg: 18, bevel: 0.004) }
+            m.sphere(V3(0, 0, -0.14), V3(0.17, 0.17, 0.22), RGB(0xF7F3EA), seg: 18, rings: 11); for i in 0..<4 { let a = Float(i) * .pi / 2; m.box(V3(cos(a) * 0.1, sin(a) * 0.1, 0.24), V3(abs(cos(a)) * 0.12 + 0.02, abs(sin(a)) * 0.12 + 0.02, 0.12), RGB(0x24C8DB), bevel: 0.008) }
         }
         let n = SCNNode(geometry: m.geometry(Materials.matte)); return n
     }
@@ -118,8 +130,8 @@ final class MatchRenderer {
         return g
     }
     private static let trails: [SCNGeometry] = [Relation.own, .friend, .enemy].map(trailGeo)
-    private static let sockNode: SCNNode = { let m = Mesh(); m.capsule(V3(-0.06, 0, 0), V3(0.07, 0, 0), 0.085, RGB(0xF7F3EA)); for i in 0..<3 { m.cylinder(V3(0.02 + Float(i) * 0.03, 0, 0), r: 0.092, h: 0.02, RGB(0xE63946)) }; return SCNNode(geometry: m.geometry(Materials.matte)) }()
-    private static let burstNode: SCNNode = { let m = Mesh(); m.sphere(.zero, V3(repeating: 0.24), RGB(0xD65DB1), seg: 14, rings: 9); for i in 0..<8 { let a = Float(i) * 0.785; m.sphere(V3(cos(a) * 0.1, sin(Float(i)) * 0.06, sin(a) * 0.1), V3(repeating: 0.07), RGB(0xFFE14D), seg: 7, rings: 5) }; return SCNNode(geometry: m.geometry(Materials.gloss)) }()
+    private static let sockNode: SCNNode = { let m = Mesh(); m.capsule(V3(-0.06, 0, 0), V3(0.07, 0, 0), 0.085, RGB(0xF7F3EA), seg: 14); for i in 0..<3 { m.cylinder(V3(0.02 + Float(i) * 0.03, 0, 0), r: 0.092, h: 0.02, RGB(0xE63946)) }; return SCNNode(geometry: m.geometry(Materials.matte)) }()
+    private static let burstNode: SCNNode = { let m = Mesh(); m.sphere(.zero, V3(repeating: 0.24), RGB(0xD65DB1), seg: 18, rings: 11); for i in 0..<8 { let a = Float(i) * 0.785; m.sphere(V3(cos(a) * 0.1, sin(Float(i)) * 0.06, sin(a) * 0.1), V3(repeating: 0.07), RGB(0xFFE14D), seg: 7, rings: 5) }; return SCNNode(geometry: m.geometry(Materials.gloss)) }()
 
     private func key(_ p: Projectile) -> String { p.gadget == .sock ? "sock" : p.gadget == .burst ? "burst" : "f\(p.family.rawValue)" }
     /// The simulation fires from your shoulder in every view. Foam, and the aim line, are drawn leaving the barrel you see and eased onto the real path before it reaches anything.
@@ -232,7 +244,10 @@ final class MatchRenderer {
         switch k {
         case .ammo(let f, let count):
             if count > 5 {
-                m.box(V3(0, 0.17, 0), V3(0.42, 0.24, 0.3), [RGB(0x2F9BFF), RGB(0xE63946), RGB(0xFFC531), RGB(0x5FC93A), RGB(0xFF7A2F)][f.rawValue], bevel: 0.03); m.box(V3(0, 0.17, 0), V3(0.44, 0.07, 0.32), RGB(0xF7F3EA), bevel: 0.01)
+                let c = [RGB(0x2F9BFF), RGB(0xE63946), RGB(0xFFC531), RGB(0x5FC93A), RGB(0xFF7A2F)][f.rawValue], white = RGB(0xF7F3EA)
+                m.box(V3(0, 0.16, 0), V3(0.42, 0.22, 0.3), c, bevel: 0.03); m.box(V3(0, 0.17, 0), V3(0.44, 0.07, 0.32), white, bevel: 0.012); m.box(V3(0, 0.285, 0), V3(0.44, 0.035, 0.32), c.scaled(0.86), bevel: 0.012)       // a tub, its label, and a lid that overhangs
+                for x in [-1, 1] as [Float] { m.torus(V3(x * 0.215, 0.2, 0), R: 0.05, r: 0.011, axis: 0, from: .pi, to: 2 * .pi, white, seg: 8, pipe: 5); for z in [-1, 1] as [Float] { m.cylinder(V3(x * 0.15, 0.03, z * 0.1), r: 0.03, h: 0.05, c.scaled(0.7), seg: 8) } }
+                m.box(V3(0, 0.265, -0.158), V3(0.09, 0.07, 0.016), white, bevel: 0.006)
                 for i in 0..<3 { let c = foamProto[f.rawValue].clone(); c.simdPosition = V3(Float(i - 1) * 0.12, 0.36, 0); c.simdOrientation = simd_quatf(angle: .pi / 2, axis: V3(1, 0, 0)); c.simdScale = V3(repeating: 0.9); n.addChildNode(c) }
             } else { for i in 0..<(count == 1 ? 1 : 3) { let c = foamProto[f.rawValue].clone(); c.simdPosition = V3(Float(i) * 0.09 - 0.05, 0.06, Float(i % 2) * 0.1); c.simdOrientation = simd_quatf(angle: Float(i) * 1.4, axis: V3(0, 1, 0)); c.simdScale = V3(repeating: 1.3); n.addChildNode(c) } }
         case .blaster(let b):
@@ -241,25 +256,25 @@ final class MatchRenderer {
             let beam = SCNCylinder(radius: 0.05, height: 1); beam.radialSegmentCount = 8; beam.materials = [Materials.flatGlow(c.ui, alpha: 0.35, add: true)]
             let bn = SCNNode(geometry: beam); let h: Float = [0.8, 1.6, 2.6, 4, 9][b.tier]; bn.simdScale = V3(1, h, 1); bn.simdPosition.y = h / 2; bn.castsShadow = false; n.addChildNode(bn)
         case .mod(let md):
-            m.box(V3(0, 0.35, 0), V3(0.3, 0.3, 0.09), RGB(0x2B2F3A), bevel: 0.04); m.tube(V3(0, 0.35, 0), r: 0.09, len: 0.13, RGB(0xB06CFF), seg: 16)
+            m.box(V3(0, 0.35, 0), V3(0.3, 0.3, 0.09), RGB(0x2B2F3A), bevel: 0.04); m.tube(V3(0, 0.35, 0), r: 0.09, len: 0.13, RGB(0xB06CFF), seg: 20, bevel: 0.012); for s in [-1, 1] as [Float] { m.torus(V3(0, 0.35, s * 0.05), R: 0.105, r: 0.008, axis: 2, RGB(0xF7F3EA), seg: 20, pipe: 5); for (x, y) in [(-1, -1), (1, -1), (-1, 1), (1, 1)] as [(Float, Float)] { m.sphere(V3(x * 0.115, 0.35 + y * 0.115, s * 0.046), V3(0.03, 0.03, 0.014), RGB(0xB9C2CC), seg: 8, rings: 4) } }
             m.box(V3(0, 0.35, 0), V3(md == .barrel ? 0.36 : 0.2, 0.05, 0.12), RGB(0xF7F3EA), bevel: 0.01); n.addChildNode({ let r = ring(RGB(0xB06CFF), 0.3); r.simdPosition.y = 0.06; return r }())
         case .padding(let amount):
             let c = [25: RGB(0x8ED1FC), 50: RGB(0x3FA7FF), 100: RGB(0xB06CFF)][amount] ?? RGB(0x8ED1FC)
-            m.lathe(V3(0, 0.12, 0), [V2(0.15, 0), V2(0.19, 0.05), V2(0.22, 0.3), V2(0.2, 0.42), V2(0.13, 0.46)], c, seg: 14, sz: 0.65, smooth: true); for i in 0..<3 { m.box(V3(0, 0.22 + Float(i) * 0.1, -0.14), V3(0.26, 0.05, 0.03), RGB(0xF7F3EA), bevel: 0.01) }
+            m.lathe(V3(0, 0.12, 0), [V2(0.15, 0), V2(0.19, 0.05), V2(0.22, 0.3), V2(0.2, 0.42), V2(0.13, 0.46)], c, seg: 20, sz: 0.65, smooth: true); for i in 0..<3 { m.box(V3(0, 0.22 + Float(i) * 0.1, -0.14), V3(0.26, 0.05, 0.03), RGB(0xF7F3EA), bevel: 0.012); m.box(V3(0.1, 0.22 + Float(i) * 0.1, -0.157), V3(0.04, 0.036, 0.012), RGB(0x2B2F3A), bevel: 0.004) }; for x in [-1, 1] as [Float] { m.torus(V3(x * 0.1, 0.57, 0), R: 0.05, r: 0.022, axis: 0, from: 0, to: .pi, c.scaled(0.86), seg: 8, pipe: 6) }
         case .snack(let s):
             switch s {
-            case .juice: m.box(V3(0, 0.28, 0), V3(0.17, 0.26, 0.11), RGB(0xFF9F1C), bevel: 0.015); m.box(V3(0, 0.28, -0.056), V3(0.11, 0.12, 0.004), RGB(0x80B918), bevel: 0); m.capsule(V3(0.04, 0.4, 0), V3(0.07, 0.52, 0), 0.01, RGB(0xF7F3EA), seg: 6)
+            case .juice: m.box(V3(0, 0.28, 0), V3(0.17, 0.26, 0.11), RGB(0xFF9F1C), bevel: 0.015); for z in [-1, 1] as [Float] { m.box(V3(0, 0.28, z * 0.056), V3(0.11, 0.12, 0.004), RGB(0x80B918), bevel: 0) }; m.box(V3(0, 0.416, 0), V3(0.17, 0.012, 0.02), RGB(0xE0890F), bevel: 0.004); m.capsule(V3(0.04, 0.4, 0), V3(0.05, 0.5, 0), 0.01, RGB(0xF7F3EA), seg: 8); m.capsule(V3(0.05, 0.5, 0), V3(0.085, 0.53, 0), 0.01, RGB(0xE63946), seg: 8)
             case .sandwich: for (y, c, h) in [(0.2, RGB(0xE0B071), 0.05), (0.24, RGB(0x80B918), 0.02), (0.27, RGB(0xE63946), 0.025), (0.3, RGB(0xFFD166), 0.02), (0.34, RGB(0xE0B071), 0.05)] as [(Float, RGB, Float)] { m.box(V3(0, y, 0), V3(0.3, h, 0.28), c, bevel: 0.015) }
-            case .pop: m.capsule(V3(0, 0.3, 0), V3(0, 0.46, 0), 0.075, RGB(0xF25F9C)); m.capsule(V3(0, 0.42, 0), V3(0, 0.47, 0), 0.077, RGB(0x4CC9F0)); m.box(V3(0, 0.17, 0), V3(0.035, 0.16, 0.012), RGB(0xE0B071), bevel: 0.004)
+            case .pop: m.capsule(V3(0, 0.3, 0), V3(0, 0.46, 0), 0.075, RGB(0xF25F9C), seg: 16); m.capsule(V3(0, 0.42, 0), V3(0, 0.47, 0), 0.077, RGB(0x4CC9F0), seg: 16); m.capsule(V3(0, 0.345, 0), V3(0, 0.36, 0), 0.0765, RGB(0xFFE14D), seg: 16); m.box(V3(0, 0.17, 0), V3(0.035, 0.16, 0.012), RGB(0xE0B071), bevel: 0.005)
             }
         case .gadget(let g, _):
             switch g {
             case .burst: let c = burstNode.clone(); c.simdPosition.y = 0.3; c.simdScale = V3(repeating: 1.3); n.addChildNode(c)
             case .sock: let c = sockNode.clone(); c.simdPosition.y = 0.3; c.simdScale = V3(repeating: 1.5); n.addChildNode(c)
-            case .fort: m.box(V3(0, 0.28, 0), V3(0.34, 0.26, 0.2), RGB(0xE63946), bevel: 0.05); m.box(V3(0, 0.28, 0), V3(0.36, 0.07, 0.22), RGB(0xFFD166), bevel: 0.02)
-            case .vacuum: m.sphere(V3(0, 0.26, 0.05), V3(0.26, 0.22, 0.3), RGB(0x2A9D8F)); m.tube(V3(0, 0.3, -0.18), r: 0.05, len: 0.2, RGB(0xF7F3EA), seg: 12, hollow: 0.035)
+            case .fort: m.box(V3(0, 0.28, 0), V3(0.34, 0.26, 0.2), RGB(0xE63946), bevel: 0.05); m.box(V3(0, 0.28, 0), V3(0.36, 0.07, 0.22), RGB(0xFFD166), bevel: 0.02); m.torus(V3(0, 0.41, 0), R: 0.06, r: 0.012, axis: 2, from: 0, to: .pi, RGB(0x2D7DD2), seg: 10, pipe: 5); m.cylinder(V3(0.13, 0.42, 0), r: 0.022, h: 0.03, RGB(0xF7F3EA), seg: 10, bevel: 0.004)
+            case .vacuum: m.sphere(V3(0, 0.26, 0.05), V3(0.26, 0.22, 0.3), RGB(0x2A9D8F), seg: 20, rings: 12); m.tube(V3(0, 0.3, -0.18), r: 0.05, len: 0.2, RGB(0xF7F3EA), seg: 16, hollow: 0.035); m.bands(V3(0, 0.3, 0), r: 0.054, from: -0.25, to: -0.13, count: 4, width: 0.012, RGB(0x2B2F3A), seg: 16); m.torus(V3(0, 0.37, 0.07), R: 0.05, r: 0.012, axis: 0, from: 0, to: .pi, RGB(0x2B2F3A), seg: 10, pipe: 5); for x in [-1, 1] as [Float] { m.stud(V3(x * 0.12, 0.2, 0.09), side: x, [V2(0.05, 0), V2(0.05, 0.02), V2(0.03, 0.028), V2(0, 0.028)], RGB(0x2B2F3A), seg: 12) }
             }
-        case .ticket: m.box(V3(0, 0.3, 0), V3(0.3, 0.16, 0.02), RGB(0xFFD166), bevel: 0.006)
+        case .ticket: m.box(V3(0, 0.3, 0), V3(0.3, 0.16, 0.02), RGB(0xFFD166), bevel: 0.006); m.box(V3(0, 0.3, 0), V3(0.24, 0.1, 0.024), RGB(0xE63946), bevel: 0.004); for x in [-0.09, 0.09] as [Float] { m.box(V3(x, 0.3, 0), V3(0.006, 0.13, 0.026), RGB(0xF7F3EA), bevel: 0) }
         }
         if !m.isEmpty { n.addChildNode(SCNNode(geometry: m.geometry(Materials.gloss))) }
         pickupProto[key] = n
@@ -291,13 +306,18 @@ final class MatchRenderer {
     private static func chestNode(_ k: ChestKind) -> SCNNode {
         let n = SCNNode(), base = Mesh(), lid = Mesh(), c = [RGB(0xE4572E), RGB(0x2D7DD2), RGB(0xFFC531)][k == .toy ? 0 : k == .supply ? 1 : 2], s: Float = k == .toy ? 1 : 1.45
         base.box(V3(0, 0.25 * s, 0), V3(1.0, 0.5, 0.66) * s, c, bevel: 0.05); base.box(V3(0, 0.25 * s, 0), V3(1.03, 0.09, 0.69) * s, RGB(0xF7F3EA), bevel: 0.02)
-        for x in [-0.36, 0.36] as [Float] { base.box(V3(x * s, 0.25 * s, 0), V3(0.1, 0.52, 0.7) * s, RGB(0xFFD166), bevel: 0.02) }
-        lid.lathe(.zero, [V2(0, -0.5), V2(0.33, -0.5), V2(0.33, 0.5), V2(0, 0.5)].map { $0 * s }, c.scaled(1.08), seg: 18)
+        let gold = RGB(0xFFD166), steel = RGB(0xB9C2CC)
+        for x in [-0.36, 0.36] as [Float] { base.box(V3(x * s, 0.25 * s, 0), V3(0.1, 0.52, 0.7) * s, gold, bevel: 0.02); for z in [-1, 1] as [Float] { for y in [0.1, 0.4] as [Float] { base.sphere(V3(x * s, y * s, z * 0.352 * s), V3(0.04, 0.04, 0.02) * s, steel, seg: 8, rings: 4) } } }
+        for x in [-0.14, 0.14] as [Float] { base.box(V3(x * s, 0.25 * s, 0), V3(0.012, 0.44, 0.668) * s, c.scaled(0.62), bevel: 0) }       // gaps between the planks
+        for x in [-1, 1] as [Float] { base.torus(V3(x * 0.515 * s, 0.33 * s, 0), R: 0.1 * s, r: 0.022 * s, axis: 0, from: .pi, to: 2 * .pi, steel, seg: 10, pipe: 6); for z in [-1, 1] as [Float] { base.box(V3(x * 0.43 * s, 0.025 * s, z * 0.26 * s), V3(0.12, 0.07, 0.1) * s, c.scaled(0.6), bevel: 0.015); base.box(V3(x * 0.49 * s, 0.25 * s, z * 0.32 * s), V3(0.05, 0.5, 0.05) * s, gold, bevel: 0.012) } }       // handles, feet and corner posts
+        base.box(V3(0, 0.4 * s, -0.337 * s), V3(0.2, 0.17, 0.03) * s, steel, bevel: 0.012)       // the plate the lock sits on
+        lid.lathe(.zero, [V2(0, -0.5), V2(0.3, -0.5), V2(0.33, -0.47), V2(0.33, 0.47), V2(0.3, 0.5), V2(0, 0.5)].map { $0 * s }, c.scaled(1.08), seg: 26)
+        for y in [-0.36, 0.36] as [Float] { lid.cylinder(V3(0, y * s, 0), r: 0.342 * s, h: 0.1 * s, gold, seg: 26, bevel: 0.006) }; for y in [-0.14, 0.14] as [Float] { lid.cylinder(V3(0, y * s, 0), r: 0.333 * s, h: 0.012 * s, c.scaled(0.62), seg: 26) }
         let b = SCNNode(geometry: base.geometry(Materials.gloss)); n.addChildNode(b)
         let l = SCNNode(); l.name = "lid"; l.simdPosition = V3(0, 0.5 * s, 0.33 * s); let lg = SCNNode(geometry: lid.geometry(Materials.gloss)); lg.simdOrientation = simd_quatf(angle: .pi / 2, axis: V3(0, 0, 1)); lg.simdPosition = V3(0, -0.02, -0.33 * s); l.addChildNode(lg); n.addChildNode(l)
         let g = Mesh(); g.sphere(V3(0, 0.45 * s, -0.36 * s), V3(0.14, 0.14, 0.06), RGB(0xFFF3B0)); let gl = SCNNode(geometry: g.geometry(Materials.glow)); gl.name = "lock"; n.addChildNode(gl)
         if k != .toy {
-            let ch = Mesh(); ch.pattern = 8; ch.sphere(V3(0, 4.2, 0), V3(4, 1.7, 4), c, seg: 20); ch.pattern = 0
+            let ch = Mesh(); ch.pattern = 8; ch.sphere(V3(0, 4.2, 0), V3(4, 1.7, 4), c, seg: 28, rings: 12); ch.pattern = 0
             for (x, z) in [(-1, -1), (1, -1), (-1, 1), (1, 1)] as [(Float, Float)] { ch.capsule(V3(x * 0.5, 1, z * 0.4), V3(x * 1.3, 4, z * 1.3), 0.015, RGB(0x333333), seg: 5) }
             let cn = SCNNode(geometry: ch.geometry(Materials.matte)); cn.name = "chute"; n.addChildNode(cn)
             let beam = SCNCylinder(radius: 0.3, height: 60); beam.radialSegmentCount = 12; beam.materials = [Materials.flatGlow(c.ui, alpha: 0.22, add: true)]; let bn = SCNNode(geometry: beam); bn.name = "beam"; bn.simdPosition.y = 30; bn.castsShadow = false; n.addChildNode(bn)
@@ -319,7 +339,12 @@ final class MatchRenderer {
     private static func vending(_ p: V3, _ i: Int) -> SCNNode {
         let m = Mesh(), c = [RGB(0xE63946), RGB(0x2D7DD2), RGB(0x2A9D8F)][i % 3]
         m.box(V3(0, 1, 0), V3(1.05, 2, 0.8), c, bevel: 0.08); m.box(V3(-0.12, 1.2, -0.4), V3(0.66, 1.1, 0.04), RGB(0x1D2733), bevel: 0.02); m.box(V3(0, 0.35, -0.4), V3(0.7, 0.2, 0.05), RGB(0x15171B), bevel: 0.02)
-        for r in 0..<4 { for k in 0..<4 { m.sphere(V3(-0.36 + Float(k) * 0.16, 0.8 + Float(r) * 0.26, -0.43), V3(0.1, 0.15, 0.05), [RGB(0xFFD166), RGB(0xFF7A2F), RGB(0x5FD068), RGB(0x35D0FF)][(r + k) % 4], seg: 8, rings: 5) } }
+        for r in 0..<4 { for k in 0..<4 { m.sphere(V3(-0.36 + Float(k) * 0.16, 0.8 + Float(r) * 0.26, -0.43), V3(0.1, 0.15, 0.05), [RGB(0xFFD166), RGB(0xFF7A2F), RGB(0x5FD068), RGB(0x35D0FF)][(r + k) % 4], seg: 10, rings: 6) }; m.box(V3(-0.12, 0.69 + Float(r) * 0.26, -0.425), V3(0.64, 0.016, 0.03), RGB(0xB9C2CC), bevel: 0.004) }       // snacks on their shelves
+        let rim = c.scaled(0.72)
+        for x in [-0.455, 0.215] as [Float] { m.box(V3(x, 1.2, -0.415), V3(0.03, 1.14, 0.04), rim, bevel: 0.008) }; for y in [0.64, 1.76] as [Float] { m.box(V3(-0.12, y, -0.415), V3(0.7, 0.03, 0.04), rim, bevel: 0.008) }       // the frame round the glass
+        m.box(V3(0.36, 0.95, -0.41), V3(0.14, 0.2, 0.03), RGB(0x1D2733), bevel: 0.008); for i in 0..<6 { m.box(V3(0.33 + Float(i % 2) * 0.06, 0.89 + Float(i / 2) * 0.06, -0.428), V3(0.04, 0.04, 0.012), RGB(0xF7F3EA), bevel: 0.004) }       // keypad
+        m.box(V3(0.36, 0.72, -0.412), V3(0.07, 0.016, 0.03), RGB(0x15171B), bevel: 0.002); m.box(V3(0, 0.35, -0.428), V3(0.6, 0.12, 0.012), RGB(0x2B3440), bevel: 0.004); m.box(V3(0, 0.05, 0), V3(1.0, 0.1, 0.74), RGB(0x1D2733), bevel: 0.01)       // coin slot, the flap, and a kick plate
+        for x in [-1, 1] as [Float] { m.row(V3(x * 0.526, 1.5, 0.12), V3(x * 0.526, 1.5, 0.3), count: 5, V3(0.006, 0.3, 0.02), rim, bevel: 0.001) }
         let n = SCNNode(geometry: m.geometry(Materials.gloss)), g = Mesh(); g.box(V3(0, 1.88, -0.41), V3(0.8, 0.16, 0.03), RGB(0xFFF1C9), bevel: 0.02); g.box(V3(0.36, 1.2, -0.42), V3(0.1, 0.3, 0.03), RGB(0x7CF5FF), bevel: 0.01); n.addChildNode(SCNNode(geometry: g.geometry(Materials.glow)))
         n.simdPosition = p
         let both = n.clone(); both.simdOrientation = simd_quatf(angle: .pi, axis: V3(0, 1, 0)); both.simdPosition = .zero; n.addChildNode(both)
@@ -329,8 +354,9 @@ final class MatchRenderer {
         for f in match.forts {
             var n = forts[f.id]
             if n == nil {
-                let m = Mesh(); for i in 0..<4 { m.capsule(V3(-1.5, 0.24 + Float(i) * 0.46, 0), V3(1.5, 0.24 + Float(i) * 0.46, 0), 0.25, i % 2 == 0 ? RGB(0xE63946) : RGB(0xFFD166), seg: 12) }
-                for s in [-1, 1] as [Float] { m.capsule(V3(s * 1.5, 0.1, 0), V3(s * 1.5, 1.9, 0), 0.28, RGB(0x2D7DD2), seg: 12); m.lathe(V3(s * 1.5, 2.1, 0), [V2(0.3, 0), V2(0, 0.5)], RGB(0xFFD166), seg: 12) }
+                let m = Mesh(); for i in 0..<4 { let y = 0.24 + Float(i) * 0.46; m.capsule(V3(-1.5, y, 0), V3(1.5, y, 0), 0.25, i % 2 == 0 ? RGB(0xE63946) : RGB(0xFFD166), seg: 16); for x in [-0.75, 0, 0.75] as [Float] { m.torus(V3(x, y, 0), R: 0.25, r: 0.014, axis: 0, i % 2 == 0 ? RGB(0xB92B36) : RGB(0xE0B040), seg: 16, pipe: 4) } }
+                m.cylinder(V3(0.9, 0.24, -0.26), r: 0.035, h: 0.05, RGB(0xF7F3EA), seg: 8)       // where you blow it up
+                for s in [-1, 1] as [Float] { m.capsule(V3(s * 1.5, 0.1, 0), V3(s * 1.5, 1.9, 0), 0.28, RGB(0x2D7DD2), seg: 16); m.lathe(V3(s * 1.5, 2.1, 0), [V2(0.3, 0), V2(0.2, 0.2), V2(0.08, 0.42), V2(0, 0.5)], RGB(0xFFD166), seg: 16, smooth: true); for y in [0.6, 1.4] as [Float] { m.torus(V3(s * 1.5, y, 0), R: 0.28, r: 0.014, axis: 1, RGB(0x2462A8), seg: 16, pipe: 4) } }
                 n = SCNNode(geometry: m.geometry(Materials.gloss)); n!.simdPosition = f.pos; if !f.alongX { n!.simdOrientation = simd_quatf(angle: .pi / 2, axis: V3(0, 1, 0)) }
                 forts[f.id] = n; root.addChildNode(n!)
             }
@@ -377,13 +403,14 @@ final class MatchRenderer {
         guard match.mode == .range else { return }
         for t in match.map.targets {
             let m = Mesh(), r = t.radius
-            for (k, c) in [RGB(0xF7F3EA), RGB(0xE63946), RGB(0xF7F3EA), RGB(0xE63946)].enumerated() { m.tube(V3(0, 0, -Float(k) * 0.012 + 0.02), r: r * (1 - Float(k) * 0.24), len: 0.05, c, seg: 26) }
-            m.box(V3(0, -r - 0.3, 0.05), V3(0.07, 0.7, 0.05), RGB(0x7A5638), bevel: 0.01)
+            for (k, c) in [RGB(0xF7F3EA), RGB(0xE63946), RGB(0xF7F3EA), RGB(0xE63946)].enumerated() { m.tube(V3(0, 0, -Float(k) * 0.012 + 0.02), r: r * (1 - Float(k) * 0.24), len: 0.05, c, seg: 32, bevel: 0.008) }
+            m.tube(V3(0, 0, 0.03), r: r * 1.04, len: 0.03, RGB(0x2B2F3A), seg: 32, bevel: 0.008); m.tube(V3(0, 0, -0.022), r: r * 0.06, len: 0.02, RGB(0x2B2F3A), seg: 12)
+            m.pattern = 3; m.box(V3(0, -r - 0.3, 0.05), V3(0.07, 0.7, 0.05), RGB(0x7A5638), bevel: 0.01); m.pattern = 0; m.box(V3(0, -r - 0.02, 0.05), V3(0.12, 0.08, 0.03), RGB(0xB9C2CC), bevel: 0.008)
             let holder = SCNNode(), face = SCNNode(geometry: m.geometry(Materials.gloss)); face.name = "face"
             // Faces +z: toward the firing line
             face.simdOrientation = simd_quatf(angle: .pi, axis: V3(0, 1, 0)); holder.addChildNode(face); root.addChildNode(holder); targets.append(holder)
         }
-        let t = Mesh(); t.tube(V3(0, 0, -0.3), r: 0.2, len: 0.8, RGB(0xF2A541), seg: 18, hollow: 0.13); t.sphere(V3(0, 0, 0.1), V3(repeating: 0.6), RGB(0x2D6CDF))
+        let t = Mesh(); t.tube(V3(0, 0, -0.3), r: 0.2, len: 0.8, RGB(0xF2A541), seg: 24, hollow: 0.13); t.bands(V3(0, 0, 0), r: 0.215, from: -0.6, to: -0.3, count: 3, width: 0.04, RGB(0xF7F3EA), seg: 24); t.sphere(V3(0, 0, 0.1), V3(repeating: 0.6), RGB(0x2D6CDF), seg: 24, rings: 14); t.torus(V3(0, 0, 0.1), R: 0.3, r: 0.02, axis: 1, RGB(0xF7F3EA), seg: 24, pipe: 5)
         let n = SCNNode(geometry: t.geometry(Materials.gloss)); n.simdPosition = V3(44, 1.6, -46.8); root.addChildNode(n); turret = n
     }
     private func updateTargets() {
