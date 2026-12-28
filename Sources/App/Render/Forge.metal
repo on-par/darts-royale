@@ -50,10 +50,14 @@ static float3 surfaceAt(int layer, float2 uv) {
         return float3(max(s * 0.0026, l * 0.0042) - crack * 0.005, (0.72 + 0.42 * s * c.z + 0.5 * l * d.z) * (0.86 + 0.28 * n) * (1.0 - 0.45 * crack), 0.66 + 0.26 * (1.0 - s * 0.7)); }
     case 13: { float3 c = cells(uv, 40); float n = fb(uv, 10, 5), p = smoothstep(0.5, 0.15, c.x) * step(0.55, c.z); return float3(n * 0.010 + p * 0.004, 0.84 + 0.28 * n + 0.10 * p * (c.z - 0.6), 0.78 + 0.18 * n); }
     case 14: { float g = pn(uv * 170.0, 170), s = fb(uv, float2(3, 90), 3); return float3(g * 0.000035, 0.985 + 0.03 * g, 0.88 + 0.16 * fb(uv, 7, 4) + 0.06 * smoothstep(0.72, 0.8, s)); }                   // moulded plastic
-    default: { float s = pn(uv * float2(6, 420), float2(6, 420)), n = fb(uv, 6, 4); return float3(s * 0.00004, 0.95 + 0.08 * s, 0.72 + 0.34 * n + 0.18 * s); }                                                                                    // brushed metal
+    case 15: { float s = pn(uv * float2(6, 420), float2(6, 420)), n = fb(uv, 6, 4); return float3(s * 0.00004, 0.95 + 0.08 * s, 0.72 + 0.34 * n + 0.18 * s); }                                                                                    // brushed metal
+    default: { // wear, laid over every other surface. x: scuffs cut into it, y: grime (stored halved), z: smears, 0.5 meaning none
+        float a = pn(uv * float2(5, 96), float2(5, 96)), b = pn(uv.yx * float2(4, 84), float2(4, 84)), d = pn(float2(uv.x + uv.y, uv.x - uv.y) * float2(3, 70), float2(3, 70)), s = min(smoothstep(0.80, 0.90, a) + smoothstep(0.82, 0.90, b) + smoothstep(0.82, 0.90, d), 1.0);
+        float3 c = cells(uv, 23); float g = max(smoothstep(0.52, 0.74, fb(uv + 0.31, 4, 5)) * (0.6 + 0.4 * fb(uv, 30, 2)), (1.0 - smoothstep(0.05, 0.16, c.x)) * step(0.7, c.z) * 0.8);
+        return float3(-s * 0.0006, g * 2.0, fb(uv, 3, 4) * 0.6 + fb(uv, float2(2, 11), 3) * 0.4); }
     }
 }
-constant float2 tileSize[16] = { float2(1.5), float2(1.6, 1.4545), float2(2, 1.4545), float2(2, 1.6), float2(2, 1.6), float2(2.5), float2(3), float2(1.6), float2(0.35), float2(2.6), float2(1.1), float2(2.2), float2(2.4), float2(2.5), float2(0.14), float2(0.4) };
+constant float2 tileSize[17] = { float2(1.5), float2(1.6, 1.4545), float2(2, 1.4545), float2(2, 1.6), float2(2, 1.6), float2(2.5), float2(3), float2(1.6), float2(0.35), float2(2.6), float2(1.1), float2(2.2), float2(2.4), float2(2.5), float2(0.14), float2(0.4), float2(3.7) };
 
 /// rg: normal, b: roughness, a: albedo multiplier at half scale.
 kernel void forgeMaterials(texture2d_array<float, access::write> out [[texture(0)]], uint3 id [[thread_position_in_grid]]) {

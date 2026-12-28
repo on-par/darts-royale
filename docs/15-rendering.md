@@ -24,6 +24,7 @@ SceneKit draws the objects, materials and shadow maps into an HDR image and a de
 
 - **Sky:** light scattering through the atmosphere plus raymarched clouds, stored as an HDR panorama. It is also the light source for every material and reflection.
 - **Materials:** 16 tiling surfaces (brick, planks, sand, asphalt, plastic and so on). Each holds a normal map, roughness and fine colour. The mesh's pattern id picks the surface.
+- **Wear:** a 17th map of scuffs, smears and grime, laid over every other surface at an angle to its pattern so the two never line up. It makes no surface perfectly clean. Smears and grime raise roughness, most on glossy surfaces. Scuffs bend the normal, most on what shines. Grime darkens colour, and on metal it also lowers metalness, because tarnished metal is no longer bare metal. Leaves and glass are left out. `-wear 0` (iOS) or `gl.fx.wear = 0` (web) turns it off for comparison.
 
 A new object gets all this by using a material from `Materials`. A custom material needs `Forge.arguments` in its shader and a call to `Forge.dress`.
 

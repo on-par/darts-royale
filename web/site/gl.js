@@ -94,7 +94,7 @@ vec3 bumpy(vec3 n, vec2 uv, vec3 t) {      // a normal map without stored tangen
 }`;
 
 const FRAGMENTS = {
-  surface: LEAF + `
+  surface: LEAF + `uniform float wear;
 void main() {
   vec3 an = abs(vNrm); vec2 uv = an.y > 0.7 ? vPos.xz : (an.x > an.z ? vPos.zy : vPos.xy); int pat = int(vPat.x + 0.5); vec3 c = vCol.rgb * tint.rgb; float through = 0.0;
 #ifdef LEAFY
@@ -117,18 +117,25 @@ void main() {
   else if (pat == 22) c = mix(c, accent, smoothstep(-0.35, 0.15, vPos.z));
   else if (pat == 23) { vec2 b = floor(vPos.zy * 28.0); c = mix(c, accent, step(0.5, mod(abs(b.x + b.y), 2.0))); }
   else if (pat == 24) { float n = dr_noise(vPos.zy * 14.0); c = mix(c * 0.35, accent, n * n * 1.3); c += step(0.985, dr_hash(floor(vPos.zy * 160.0))) * 0.9; }
-  c *= sh; vec3 n = normalize(wNrm); float rough = feel.x;
+  c *= sh; vec3 n = normalize(wNrm); float rough = feel.x, metal = feel.y;
   if (extra.z > 0.5) { vec2 q = vPos.xz * 1.7; n = normalize(n + 0.05 * vec3(sin(q.x * 2.0 + time * 1.7) + sin(q.y * 3.1 - time * 1.3), 0.0, cos(q.y * 2.4 + time * 1.5))); }
   if (vPat.x < 50.0) { // shared detail maps: normals, roughness and fine colour on the same grid as the pattern
     int lay = pat >= 1 && pat <= 8 ? pat : pat == 10 ? 10 : pat == 11 ? 5 : int(extra.x + 0.5);
     vec3 T = an.y > 0.7 ? vec3(1.0, 0.0, 0.0) : (an.x > an.z ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)), B = an.y > 0.7 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0); vec2 q = uv;
     if (pat == 3 && an.y > 0.7) { q = uv.yx; vec3 t = T; T = B; B = t; }
     if (pat == 4) { bool side = an.x > an.z; q = vec2(side ? vPos.z : vPos.x, vPos.y); T = side ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0); B = vec3(0.0, 1.0, 0.0); }
-    vec4 dt = texture(detail, vec3(q / tiles[lay], float(lay))); vec2 nn = (dt.xy * 2.0 - 1.0) * extra.y; nn *= step(0.006, abs(nn)); vec3 on = normalize(vNrm), bend = T * nn.x + B * nn.y; bend -= on * dot(on, bend);
-    n = normalize(n + vTurn * bend / max(length(vTurn * on), 0.0001)); c *= mix(1.0, dt.a * 2.0, lay < 14 ? 0.85 : 1.0); rough = lay == int(extra.x + 0.5) ? saturate(rough * dt.b * 1.18) : (rough < 0.5 ? dt.b * 0.62 : dt.b);
+    vec4 dt = texture(detail, vec3(q / tiles[lay], float(lay))); vec2 nn = (dt.xy * 2.0 - 1.0) * extra.y; nn *= step(0.006, abs(nn)); vec3 on = normalize(vNrm), bend = T * nn.x + B * nn.y;
+    c *= mix(1.0, dt.a * 2.0, lay < 14 ? 0.85 : 1.0); rough = lay == int(extra.x + 0.5) ? saturate(rough * dt.b * 1.18) : (rough < 0.5 ? dt.b * 0.62 : dt.b);
+    if (wear > 0.0 && extra.z < 0.5 && pat != 10) { // nothing is clean: one map of wear, turned off the pattern's grid so the two never line up
+      vec4 w = texture(detail, vec3(vec2(q.x * 0.8 + q.y * 0.6, q.y * 0.8 - q.x * 0.6) / (lay >= 14 ? 0.35 : 3.7), 16.0)); float shiny = 1.0 - smoothstep(0.3, 0.62, rough), grime = w.a * wear, smear = (w.b - 0.5) * wear;
+      vec2 sc = (w.xy * 2.0 - 1.0) * wear * (0.25 + shiny); sc *= step(0.006, abs(sc)); bend += (T * 0.8 + B * 0.6) * sc.x + (B * 0.8 - T * 0.6) * sc.y;      // scuffs show most on what shines
+      rough = clamp(rough + smear * mix(0.14, 0.36, shiny) + grime * mix(0.06, 0.30, shiny), 0.045, 1.0);      // smears and dirt dull a polished surface far more than a rough one
+      c = mix(c, c * vec3(0.60, 0.50, 0.40), grime * metal * 0.5) * (1.0 - grime * mix(0.12, 0.26, metal)); metal *= 1.0 - grime * 0.6;      // where metal has tarnished it is no longer bare metal
+    }
+    bend -= on * dot(on, bend); n = normalize(n + vTurn * bend / max(length(vTurn * on), 0.0001));
   }
   if (!gl_FrontFacing && through == 0.0) n = -n;
-  put(lit(c, n, rough, feel.y, feel.z, through), tint.a);
+  put(lit(c, n, rough, metal, feel.z, through), tint.a);
 }`,
   ground: `
 void main() {
@@ -229,9 +236,9 @@ export class Renderer {
     if (!gl) throw new Error('This browser has no WebGL 2.'); this.canvas = canvas;
     if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('This graphics card cannot draw in high dynamic range.');
     this.aniso = gl.getExtension('EXT_texture_filter_anisotropic'); this.slow = /SwiftShader|llvmpipe|Software/i.test(gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER));
-    const l = Math.hypot(...SUN); this.sun = SUN.map(x => x / l); this.meshes = new Map(); this.mats = []; this.images = new Map(); this.drawings = new Map(); this.quality = 2; this.zoom = 1; this.stats = {}; this.fx = { shafts: 1 };      // strengths, so one effect can be turned down or off
+    const l = Math.hypot(...SUN); this.sun = SUN.map(x => x / l); this.meshes = new Map(); this.mats = []; this.images = new Map(); this.drawings = new Map(); this.quality = 2; this.zoom = 1; this.stats = {}; this.fx = { shafts: 1, wear: 1 };      // strengths, so one effect can be turned down or off
     // Programs compile side by side while the sky is painted
-    const tiles = `const vec2 tiles[16] = vec2[16](${TILES.map(t => `vec2(${t[0].toFixed(4)}, ${t[1].toFixed(4)})`)});`, make = (k, d = '') => { const defs = (SKINNED.has(k) ? '#define SKIN\n' : '') + (k === 'foliage' ? '#define SWAY\n#define LEAFY\n' : '') + d; return compile(gl, vertex(defs), V + 'precision highp sampler2DArray;\n' + defs + COMMON + tiles + FRAGMENTS[k], k); };
+    const tiles = `const vec2 tiles[${TILES.length}] = vec2[${TILES.length}](${TILES.map(t => `vec2(${t[0].toFixed(4)}, ${t[1].toFixed(4)})`)});`, make = (k, d = '') => { const defs = (SKINNED.has(k) ? '#define SKIN\n' : '') + (k === 'foliage' ? '#define SWAY\n#define LEAFY\n' : '') + d; return compile(gl, vertex(defs), V + 'precision highp sampler2DArray;\n' + defs + COMMON + tiles + FRAGMENTS[k], k); };
     this.pending = Object.fromEntries(LOOKS.map(k => [k, make(k)])); this.pending.skin = make('person', '#define SKINTONE\n');
     for (const [k, d] of [['cast', ''], ['castSkin', '#define SKIN\n'], ['castLeaf', '#define SWAY\n#define LEAFY\n']]) this.pending[k] = compile(gl, shadowVertex(d), shadowFragment(d), k);
     for (const [k, f] of [['back', SKYF], ['down', DOWN], ['up', UP], ['tone', TONE], ['shaft', SHAFT], ['beams', BEAMS]]) this.pending[k] = compile(gl, FULL, f, k);
@@ -341,7 +348,7 @@ export class Renderer {
     gl.bindFramebuffer(gl.FRAMEBUFFER, T.scene); gl.viewport(0, 0, T.w, T.h); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     tex(1, gl.TEXTURE_2D, this.sky); tex(2, gl.TEXTURE_2D, this.light); tex(3, gl.TEXTURE_2D_ARRAY, this.detail); tex(4, gl.TEXTURE_2D_ARRAY, this.shadow); const half = m => mul([0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0.5, 0, 0.5, 0.5, 0.5, 1], m), c0 = half(boxes[0].m), c1 = half(boxes[1].m), ready = new Set(); let on = null, last = null;
     const use = m => {
-      if (on !== m.prog) { on = m.prog; const { p, u } = this.prog[on]; gl.useProgram(p); if (!ready.has(on)) { ready.add(on); gl.uniformMatrix4fv(u.viewProj, false, vp); gl.uniform1f(u.time, time); gl.uniform3f(u.eye, px, py, pz); gl.uniform3f(u.sun, ...s); gl.uniformMatrix4fv(u.cast0, false, c0); gl.uniformMatrix4fv(u.cast1, false, c1); gl.uniform3f(u.reachOf, Q.reach[0], Q.reach[1] * 1.6, 0); gl.uniform1i(u.soft, Q.soft); for (const [k, i] of [['bones', 0], ['sky', 1], ['light', 2], ['detail', 3], ['shade', 4], ['map', 5], ['bumps', 6]]) gl.uniform1i(u[k], i); } }
+      if (on !== m.prog) { on = m.prog; const { p, u } = this.prog[on]; gl.useProgram(p); if (!ready.has(on)) { ready.add(on); gl.uniformMatrix4fv(u.viewProj, false, vp); gl.uniform1f(u.time, time); gl.uniform3f(u.eye, px, py, pz); gl.uniform3f(u.sun, ...s); gl.uniformMatrix4fv(u.cast0, false, c0); gl.uniformMatrix4fv(u.cast1, false, c1); gl.uniform3f(u.reachOf, Q.reach[0], Q.reach[1] * 1.6, 0); gl.uniform1i(u.soft, Q.soft); gl.uniform1f(u.wear, this.fx.wear); for (const [k, i] of [['bones', 0], ['sky', 1], ['light', 2], ['detail', 3], ['shade', 4], ['map', 5], ['bumps', 6]]) gl.uniform1i(u[k], i); } }
       if (last !== m) { last = m; const u = this.prog[on].u; gl.uniform4f(u.tint, ...m.tint); gl.uniform4f(u.feel, ...m.feel); gl.uniform4f(u.extra, ...m.extra); if (u.map) tex(5, gl.TEXTURE_2D, m.map ?? this.white); if (u.bumps) tex(6, gl.TEXTURE_2D, m.bumps ?? this.flatN); m.both ? gl.disable(gl.CULL_FACE) : gl.enable(gl.CULL_FACE); }
     };
     for (const b of front) { use(b.mat); go(b); }

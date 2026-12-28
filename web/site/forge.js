@@ -1,4 +1,4 @@
-// Port of Forge.metal: a scattering sky with raymarched clouds and sixteen tiling surface maps, made once on the graphics card.
+// Port of Forge.metal: a scattering sky with raymarched clouds and sixteen tiling surface maps and one of wear, made once on the graphics card.
 
 export const METAL = `
 #define float2 vec2
@@ -60,7 +60,11 @@ vec3 surfaceAt(int l, vec2 uv) {
     return vec3(max(s * 0.0026, e * 0.0042) - crack * 0.005, (0.72 + 0.42 * s * c.z + 0.5 * e * d.z) * (0.86 + 0.28 * n) * (1.0 - 0.45 * crack), 0.66 + 0.26 * (1.0 - s * 0.7)); }
   if (l == 13) { vec3 c = cells(uv, 40.0); float n = fb(uv, 10.0, 5), p = smoothstep(0.5, 0.15, c.x) * step(0.55, c.z); return vec3(n * 0.010 + p * 0.004, 0.84 + 0.28 * n + 0.10 * p * (c.z - 0.6), 0.78 + 0.18 * n); }
   if (l == 14) { float g = pn(uv * 170.0, 170.0), s = fb(uv, vec2(3.0, 90.0), 3); return vec3(g * 0.000035, 0.985 + 0.03 * g, 0.88 + 0.16 * fb(uv, 7.0, 4) + 0.06 * smoothstep(0.72, 0.8, s)); }
-  float s = pn(uv * vec2(6.0, 420.0), vec2(6.0, 420.0)), n = fb(uv, 6.0, 4); return vec3(s * 0.00004, 0.95 + 0.08 * s, 0.72 + 0.34 * n + 0.18 * s);
+  if (l == 15) { float s = pn(uv * vec2(6.0, 420.0), vec2(6.0, 420.0)), n = fb(uv, 6.0, 4); return vec3(s * 0.00004, 0.95 + 0.08 * s, 0.72 + 0.34 * n + 0.18 * s); }
+  // Wear, laid over every other surface. x: scuffs cut into it, y: grime (stored halved), z: smears, 0.5 meaning none
+  float a = pn(uv * vec2(5.0, 96.0), vec2(5.0, 96.0)), b = pn(uv.yx * vec2(4.0, 84.0), vec2(4.0, 84.0)), d = pn(vec2(uv.x + uv.y, uv.x - uv.y) * vec2(3.0, 70.0), vec2(3.0, 70.0)), s = min(smoothstep(0.80, 0.90, a) + smoothstep(0.82, 0.90, b) + smoothstep(0.82, 0.90, d), 1.0);
+  vec3 c = cells(uv, 23.0); float g = max(smoothstep(0.52, 0.74, fb(uv + 0.31, 4.0, 5)) * (0.6 + 0.4 * fb(uv, 30.0, 2)), (1.0 - smoothstep(0.05, 0.16, c.x)) * step(0.7, c.z) * 0.8);
+  return vec3(-s * 0.0006, g * 2.0, fb(uv, 3.0, 4) * 0.6 + fb(uv, vec2(2.0, 11.0), 3) * 0.4);
 }
 uniform vec2 tile;
 void main() {
@@ -69,7 +73,7 @@ void main() {
   vec2 g = vec2(dx, dy) / (2.0 * e * tile); vec3 n = normalize(vec3(-clamp(g, -1.6, 1.6), 1.0));
   o = vec4(n.xy * 0.5 + 0.5, saturate(c.z), saturate(c.y * 0.5));
 }`;
-export const TILES = [[1.5, 1.5], [1.6, 1.4545], [2, 1.4545], [2, 1.6], [2, 1.6], [2.5, 2.5], [3, 3], [1.6, 1.6], [0.35, 0.35], [2.6, 2.6], [1.1, 1.1], [2.2, 2.2], [2.4, 2.4], [2.5, 2.5], [0.14, 0.14], [0.4, 0.4]];
+export const TILES = [[1.5, 1.5], [1.6, 1.4545], [2, 1.4545], [2, 1.6], [2, 1.6], [2.5, 2.5], [3, 3], [1.6, 1.6], [0.35, 0.35], [2.6, 2.6], [1.1, 1.1], [2.2, 2.2], [2.4, 2.4], [2.5, 2.5], [0.14, 0.14], [0.4, 0.4], [3.7, 3.7]];
 
 const NOISE = HEAD + `
 uniform float slice; out vec4 o;
@@ -162,8 +166,8 @@ export function forge(gl, sun, small) {
   const tri = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
   // Surfaces
   const side = small ? 256 : 512, detail = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, detail);
-  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(side) + 1, gl.RGBA8, side, side, 16); gl.viewport(0, 0, side, side); gl.useProgram(mat.p); gl.uniform1f(mat.u.side, side);
-  for (let i = 0; i < 16; i++) { gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, detail, 0, i); gl.uniform1i(mat.u.layer, i); gl.uniform2f(mat.u.tile, ...TILES[i]); tri(); }
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(side) + 1, gl.RGBA8, side, side, TILES.length); gl.viewport(0, 0, side, side); gl.useProgram(mat.p); gl.uniform1f(mat.u.side, side);
+  for (let i = 0; i < TILES.length; i++) { gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, detail, 0, i); gl.uniform1i(mat.u.layer, i); gl.uniform2f(mat.u.tile, ...TILES[i]); tri(); }
   gl.generateMipmap(gl.TEXTURE_2D_ARRAY); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   const aniso = gl.getExtension('EXT_texture_filter_anisotropic'); if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
   // Cloud noise
