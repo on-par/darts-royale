@@ -15,7 +15,7 @@ struct FrameU {
     uint4 opt;          // quality, moving volume count, has sea, which water has a mirror image this frame (1 the sea, 2 the pond)
     float4x4 toSun;     // world to the sun's depth image: x and y across it, z its depth
     float4 mist;        // where mist pools: x, height of the ground, z, reach
-    float4 fog;         // strength of the light rays (0 is off), steps, how far the sun's depth image reaches
+    float4 fog;         // strength of the light rays (0 is off), steps, how far the sun's depth image reaches, how strongly distance drains colour and contrast
     float4 pond;        // the pond that can be a mirror: x, height of its surface (or of the sea when that is the mirror), z, half its width
 };
 struct Volume { float4x4 toLocal, toPrev; float4 ext; };       // world to local box; world now to world last frame
@@ -143,6 +143,9 @@ kernel void compose(texture2d<float> col [[texture(0)]], depth2d<float> dep [[te
         float h0 = max(u.cam.y, 0.0), dy = dir.y * z, H = 45.0, od = 0.00125 * exp(-h0 / H) * (abs(dy) > 0.01 ? H / dy * (1.0 - exp(-dy / H)) : 1.0) * max(0.0, z - 12.0);
         float3 a = 1.0 - exp(-od * float3(0.75, 1.0, 1.45)); a = mix(a, float3(1), smoothstep(250.0, 840.0, z)); float mu = saturate(dot(dir, u.sunW.xyz));
         float3 air = sky.sample(skyS, skyUV(normalize(float3(dir.x, 0.05, dir.z))), level(6)).rgb * 0.92 + float3(1.0, 0.72, 0.42) * 0.45 * pow(mu, 6.0);
+        // Distance as a painter shows it: far things lose colour first, then contrast, and take on the blue of the air in front of them
+        float hazy = u.fog.w, t = hazy * (1.0 - exp(-max(z - 25.0, 0.0) / 230.0)), L = lum(c); c = mix(c, float3(L), t * 0.5); c = mix(c, float3(lum(air) * 0.6), t * 0.32);
+        a = 1.0 - (1.0 - a) * (1.0 - t * float3(0.08, 0.15, 0.27)); air *= mix(float3(1.0), float3(0.80, 0.93, 1.16), min(hazy, 1.0) * (1.0 - pow(mu, 3.0)));
         c = mix(c, air, a);
     }
     if (u.fog.x > 0) { // light rays and mist, smoothed without crossing edges
