@@ -52,7 +52,7 @@ const COMMON = METAL + `
 in vec3 vPos, vNrm, wPos, wNrm; in vec4 vCol; in vec2 vPat; in float vFade; flat in mat3 vTurn; out vec4 o;
 uniform vec3 eye, sun; uniform vec4 tint, feel, extra; uniform float time;      // feel: roughness, metalness, clear coat, normal strength. extra: grain, relief, glass, level
 uniform sampler2D sky, light, map, bumps; uniform highp sampler2DArray detail; uniform highp sampler2DArrayShadow shade; uniform mat4 cast0, cast1; uniform vec3 reachOf; uniform int soft;
-uniform sampler2D mirror; uniform vec4 glassy; uniform float cut;      // glassy: height of the water that is a mirror this frame, 1 for the sea or 2 for the pond, and one pixel of the picture. cut: nothing below this height is drawn
+uniform sampler2D mirror; uniform vec4 glassy; uniform float cut, hazy;      // hazy: how strongly distance drains colour and contrast. glassy: height of the water that is a mirror this frame, 1 for the sea or 2 for the pond, and one pixel of the picture. cut: nothing below this height is drawn
 vec2 skyUV(vec3 d) { return vec2(fract(atan(d.x, -d.z) / 6.28318), 0.5 - asin(clamp(d.y, -1.0, 1.0)) / 3.14159); }
 float dr_hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float dr_noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(dr_hash(i), dr_hash(i + vec2(1.0, 0.0)), f.x), mix(dr_hash(i + vec2(0.0, 1.0)), dr_hash(i + vec2(1.0)), f.x), f.y); }
@@ -86,7 +86,11 @@ vec3 lit(vec3 c, vec3 n, float rough, float metal, float coat, float through) {
 vec3 air(vec3 c) {
   vec3 to = wPos - eye; float z = length(to); vec3 dir = to / z; float h0 = max(eye.y, 0.0), dy = dir.y * z, H = 45.0, od = 0.00125 * exp(-h0 / H) * (abs(dy) > 0.01 ? H / dy * (1.0 - exp(-dy / H)) : 1.0) * max(0.0, z - 12.0);
   vec3 a = 1.0 - exp(-od * vec3(0.75, 1.0, 1.45)); a = mix(a, vec3(1.0), smoothstep(250.0, 840.0, z)); float mu = saturate(dot(dir, sun));
-  return mix(c, textureLod(sky, skyUV(normalize(vec3(dir.x, 0.05, dir.z))), 6.0).rgb * 0.92 + vec3(1.0, 0.72, 0.42) * 0.45 * pow(mu, 6.0), a);
+  vec3 hz = textureLod(sky, skyUV(normalize(vec3(dir.x, 0.05, dir.z))), 6.0).rgb * 0.92 + vec3(1.0, 0.72, 0.42) * 0.45 * pow(mu, 6.0);
+  // Distance as a painter shows it: far things lose colour first, then contrast, and take on the blue of the air in front of them
+  float t = hazy * (1.0 - exp(-max(z - 25.0, 0.0) / 230.0)), L = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = mix(c, vec3(L), t * 0.5); c = mix(c, vec3(dot(hz, vec3(0.2126, 0.7152, 0.0722)) * 0.6), t * 0.32);
+  a = 1.0 - (1.0 - a) * (1.0 - t * vec3(0.08, 0.15, 0.27)); hz *= mix(vec3(1.0), vec3(0.80, 0.93, 1.16), min(hazy, 1.0) * (1.0 - pow(mu, 3.0)));
+  return mix(c, hz, a);
 }
 void put(vec3 c, float a) { if (wPos.y < cut) discard; a *= vFade; o = vec4(air(max(c, 0.0)) * a, a); }
 vec3 bumpy(vec3 n, vec2 uv, vec3 t) {      // a normal map without stored tangents
@@ -243,7 +247,7 @@ export class Renderer {
     if (!gl) throw new Error('This browser has no WebGL 2.'); this.canvas = canvas;
     if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('This graphics card cannot draw in high dynamic range.');
     this.aniso = gl.getExtension('EXT_texture_filter_anisotropic'); this.slow = /SwiftShader|llvmpipe|Software/i.test(gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER));
-    const l = Math.hypot(...SUN); this.sun = SUN.map(x => x / l); this.meshes = new Map(); this.mats = []; this.images = new Map(); this.drawings = new Map(); this.quality = 2; this.zoom = 1; this.stats = {}; this.fx = { shafts: 1, wear: 1, mirror: 1 };      // strengths, so one effect can be turned down or off
+    const l = Math.hypot(...SUN); this.sun = SUN.map(x => x / l); this.meshes = new Map(); this.mats = []; this.images = new Map(); this.drawings = new Map(); this.quality = 2; this.zoom = 1; this.stats = {}; this.fx = { shafts: 1, wear: 1, mirror: 1, depth: 1 };      // strengths, so one effect can be turned down or off
     // Programs compile side by side while the sky is painted
     const tiles = `const vec2 tiles[${TILES.length}] = vec2[${TILES.length}](${TILES.map(t => `vec2(${t[0].toFixed(4)}, ${t[1].toFixed(4)})`)});`, make = (k, d = '') => { const defs = (SKINNED.has(k) ? '#define SKIN\n' : '') + (k === 'foliage' ? '#define SWAY\n#define LEAFY\n' : '') + d; return compile(gl, vertex(defs), V + 'precision highp sampler2DArray;\n' + defs + COMMON + tiles + FRAGMENTS[k], k); };
     this.pending = Object.fromEntries(LOOKS.map(k => [k, make(k)])); this.pending.skin = make('person', '#define SKINTONE\n');
@@ -364,7 +368,7 @@ export class Renderer {
 
     tex(1, gl.TEXTURE_2D, this.sky); tex(2, gl.TEXTURE_2D, this.light); tex(3, gl.TEXTURE_2D_ARRAY, this.detail); tex(4, gl.TEXTURE_2D_ARRAY, this.shadow); const half = m => mul([0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0.5, 0, 0.5, 0.5, 0.5, 1], m), c0 = half(boxes[0].m), c1 = half(boxes[1].m), ready = new Set(); let on = null, last = null, shot = { vp, y: py, cut: -1e9, kind: wet ? kind : 0 };
     const use = m => {
-      if (on !== m.prog) { on = m.prog; const { p, u } = this.prog[on]; gl.useProgram(p); if (!ready.has(on)) { ready.add(on); gl.uniformMatrix4fv(u.viewProj, false, shot.vp); gl.uniform1f(u.time, time); gl.uniform3f(u.eye, px, shot.y, pz); gl.uniform1f(u.cut, shot.cut); gl.uniform4f(u.glassy, level, shot.kind, 1 / T.w, 1 / T.h); gl.uniform3f(u.sun, ...s); gl.uniformMatrix4fv(u.cast0, false, c0); gl.uniformMatrix4fv(u.cast1, false, c1); gl.uniform3f(u.reachOf, Q.reach[0], Q.reach[1] * 1.6, 0); gl.uniform1i(u.soft, Q.soft); gl.uniform1f(u.wear, this.fx.wear); for (const [k, i] of [['bones', 0], ['sky', 1], ['light', 2], ['detail', 3], ['shade', 4], ['map', 5], ['bumps', 6], ['mirror', 8]]) gl.uniform1i(u[k], i); } }
+      if (on !== m.prog) { on = m.prog; const { p, u } = this.prog[on]; gl.useProgram(p); if (!ready.has(on)) { ready.add(on); gl.uniformMatrix4fv(u.viewProj, false, shot.vp); gl.uniform1f(u.time, time); gl.uniform3f(u.eye, px, shot.y, pz); gl.uniform1f(u.cut, shot.cut); gl.uniform1f(u.hazy, this.fx.depth); gl.uniform4f(u.glassy, level, shot.kind, 1 / T.w, 1 / T.h); gl.uniform3f(u.sun, ...s); gl.uniformMatrix4fv(u.cast0, false, c0); gl.uniformMatrix4fv(u.cast1, false, c1); gl.uniform3f(u.reachOf, Q.reach[0], Q.reach[1] * 1.6, 0); gl.uniform1i(u.soft, Q.soft); gl.uniform1f(u.wear, this.fx.wear); for (const [k, i] of [['bones', 0], ['sky', 1], ['light', 2], ['detail', 3], ['shade', 4], ['map', 5], ['bumps', 6], ['mirror', 8]]) gl.uniform1i(u[k], i); } }
       if (last !== m) { last = m; const u = this.prog[on].u; gl.uniform4f(u.tint, ...m.tint); gl.uniform4f(u.feel, ...m.feel); gl.uniform4f(u.extra, ...m.extra); if (u.map) tex(5, gl.TEXTURE_2D, m.map ?? this.white); if (u.bumps) tex(6, gl.TEXTURE_2D, m.bumps ?? this.flatN); m.both ? gl.disable(gl.CULL_FACE) : gl.enable(gl.CULL_FACE); }
     };
     if (wet) { // mirrored, so every triangle winds the other way

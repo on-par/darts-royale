@@ -37,6 +37,16 @@ A ray of light is a lit stretch of mist beside a shaded one, so the game needs m
 - **Where the sun reaches:** SceneKit does not share its shadow maps. On iOS a second camera at the sun draws the scene's depth into its own image. The browser version already has shadow maps and uses those.
 - To see the scene without it, launch with `-rays 0`. `-eye "x,y,z,x,y,z"` holds the camera at the first point, looking at the second.
 
+## Distance
+
+Far things look far for three reasons, all applied where the haze is (`compose` on iOS, `air()` on the web), from 25 m out and levelling off over a few hundred metres:
+
+- **Colour drains first.** Up to half the saturation goes.
+- **Contrast follows.** Lights and darks move towards the brightness of the haze, by up to a third.
+- **Blue comes in.** The haze itself is bluer away from the sun, and a little more of it lies over blue than over red.
+
+The sky is left alone. Near things, where the play is, are not changed. `-depth 0` (iOS) or `gl.fx.depth = 0` (web) leaves only the plain haze, for comparison.
+
 ## Water as a mirror
 
 The sea and the camp pond show the world upside down: the pier, the Ferris wheel, cabins, trees and Contenders.

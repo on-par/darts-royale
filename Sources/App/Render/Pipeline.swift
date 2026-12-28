@@ -33,6 +33,8 @@ final class PipelineView: UIView {
     var mirrors = DebugLaunch.value("mirror").flatMap(Float.init) ?? 1
     /// Strength of the light rays; 0 switches them off. For captures: -rays 0.5
     var rays = DebugLaunch.value("rays").flatMap(Float.init) ?? 1
+    /// How strongly distance drains colour and contrast and turns things blue; 0 leaves only the plain haze. For captures: -depth 0
+    var depth = DebugLaunch.value("depth").flatMap(Float.init) ?? 1
     /// For captures: -eye "x,y,z,x,y,z" holds the camera at the first point, looking at the second.
     private static let pinned: [Float]? = DebugLaunch.value("eye").map { $0.split(separator: ",").compactMap { Float($0) } }.flatMap { $0.count == 6 ? $0 : nil }
     private var link: CADisplayLink?, thread: Thread?, started: CFTimeInterval = 0
@@ -150,7 +152,7 @@ final class PipelineView: UIView {
         let sv = view * SIMD4(Forge.sun, 0)
         var u = Frame(viewToWorld: world, prevViewProj: fresh ? vp : prevVP, worldToView: view, proj: SIMD4(p00, p11, jit.x, jit.y), clip: SIMD4(n, f, Float(time), Float(index % 1024)),
                       size: SIMD4(rf.x, rf.y, Float(out.x), Float(out.y)), cam: SIMD4(pos, 0.88), sun: SIMD4(sv.x, sv.y, sv.z, source.shutter * 0.5), sunW: SIMD4(Forge.sun, fresh ? 1 : 0),
-                      opt: SIMD4(UInt32(tier.rawValue), UInt32(vols.count), source.hasSea ? 1 : 0, 0), toSun: toSun, mist: source.mist, fog: .zero, pond: source.pond)
+                      opt: SIMD4(UInt32(tier.rawValue), UInt32(vols.count), source.hasSea ? 1 : 0, 0), toSun: toSun, mist: source.mist, fog: SIMD4(0, 0, 0, depth), pond: source.pond)
         prevVP = vp
 
         // Every other frame, depth as the sun sees it: a box 150 m wide around what is in front of the camera, moved in whole texels so its edges do not crawl
@@ -173,7 +175,7 @@ final class PipelineView: UIView {
                 renderer.render(atTime: time, viewport: CGRect(x: 0, y: 0, width: sunDepth.width, height: sunDepth.height), commandBuffer: cb, passDescriptor: sp)
                 renderer.pointOfView = eye
             }
-            u.toSun = toSun; u.fog = SIMD4(rays, tier == .high ? 24 : 14, reach * 1.4, 0)
+            u.toSun = toSun; u.fog = SIMD4(rays, tier == .high ? 24 : 14, reach * 1.4, depth)
         }
 
         // The world as the water shows it: drawn from under the surface, with everything below the waterline cut away
