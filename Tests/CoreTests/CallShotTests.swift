@@ -172,6 +172,20 @@ final class CallShotTests: XCTestCase {
         for _ in 0..<300 where m.me == 0 { m.step(player: c) }
         XCTAssertEqual(m.me, 1); XCTAssertEqual(m.player.pos.x, spot.x, accuracy: 0.01); XCTAssertEqual(g.phase, .attempt)
     }
+    /// The filmed shots go in through the game's own trigger, take after take.
+    func testStuntsGoIn() {
+        let calls = ["boat": "Off the boat, bop the duck", "pier": "Off the pier, off the sea, off the scoreboard, off the sea, bop the duck",
+                     "ring": "Through the life ring, off the boat, off the scoreboard, off the sea, bop the duck"]
+        for (k, s) in Stunt.all {
+            var r = CallRules(); r.stunt = s
+            let m = match(r); m.events.removeAll()
+            XCTAssertEqual(m.call.yard.sentence(m.call.call!.route), calls[k], k)
+            for _ in 0..<(60 * 60) { m.step(player: m.stuntCommand(s)); m.events.removeAll() }
+            XCTAssertGreaterThan(m.call.history.count, 3, k)
+            XCTAssertTrue(m.call.history.allSatisfy(\.made), "\(k): \(m.call.history.filter { !$0.made }.count) of \(m.call.history.count) missed")
+            XCTAssertEqual(m.call.seats[0].letters, 0)
+        }
+    }
     func testOtherModesNeverSeeTheYard() {
         _ = match()
         XCTAssertFalse(Self.marlow.world.dynamic.isEmpty)

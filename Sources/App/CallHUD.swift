@@ -5,14 +5,15 @@ struct CallHUD: View {
     let session: GameSession, c: HUDCall, pad: Bool, tall: Bool
     var body: some View {
         ZStack {
-            VStack(alignment: .leading, spacing: 6) { card; seats; Spacer() }.frame(maxWidth: .infinity, alignment: .leading)
-            VStack(spacing: 8) { Spacer(); if let v = c.verdict { verdict(v) }; if c.mine && (c.phase == .plan || c.phase == .attempt) { controls } }.padding(.bottom, 4)
-            if pad && c.mine && (c.phase == .plan || c.phase == .attempt) { VStack { Spacer(); HStack { Spacer(); PadLegend(c: c, tall: tall) } }.padding(.bottom, 4).allowsHitTesting(false) }
+            VStack(alignment: .leading, spacing: 6) { card; if session.stunt == nil { seats }; Spacer() }.frame(maxWidth: .infinity, alignment: .leading)
+            VStack(spacing: 8) { Spacer(); if let v = c.verdict { verdict(v) }; if live { controls } }.padding(.bottom, 4)
+            if pad && live { VStack { Spacer(); HStack { Spacer(); PadLegend(c: c, tall: tall) } }.padding(.bottom, 4).allowsHitTesting(false) }
         }
     }
+    private var live: Bool { session.stunt == nil && c.mine && (c.phase == .plan || c.phase == .attempt) }
     private var card: some View {
         VStack(alignment: .leading, spacing: 5) {
-            HStack { Text(c.title).font(.toy(tall ? 19 : 16)).lineLimit(1).minimumScaleFactor(0.7); Spacer(); if c.mine && (c.phase == .plan || c.phase == .attempt) { Text("\(max(0, Int(c.time.rounded(.up))))").font(.toy(16)).monospacedDigit().foregroundStyle(c.time < 10 ? Ink.orange : Ink.navy.opacity(0.6)) } }
+            HStack { Text(c.title).font(.toy(tall ? 19 : 16)).lineLimit(1).minimumScaleFactor(0.7); Spacer(); if live { Text("\(max(0, Int(c.time.rounded(.up))))").font(.toy(16)).monospacedDigit().foregroundStyle(c.time < 10 ? Ink.orange : Ink.navy.opacity(0.6)) } }
             if let t = c.twist {
                 HStack(spacing: 6) { Image(systemName: c.icon).font(.system(size: 13, weight: .black)); VStack(alignment: .leading, spacing: 0) { Text(t).font(.toy(13)); Text(c.rule).font(.label(10)).lineLimit(1).minimumScaleFactor(0.7) }; Spacer(minLength: 0) }
                     .foregroundStyle(.white).padding(.horizontal, 8).padding(.vertical, 4).background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: 0xB8336A)))

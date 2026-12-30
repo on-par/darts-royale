@@ -19,7 +19,7 @@ struct HUDView: View {
                 if s.soaked { RadialGradient(colors: [.clear, Color(hex: 0x4CC9F0).opacity(0.55)], center: .center, startRadius: h * 0.35, endRadius: w * 0.6) }
                 if s.vest < 35 && s.life == .active { RadialGradient(colors: [.clear, Ink.orange.opacity(0.45)], center: .center, startRadius: h * 0.4, endRadius: w * 0.62) }
                 ForEach(s.markers) { k in marker(k).position(k.point) }
-                if s.life == .active { reticle.position(m); indicators.position(m); pops.position(x: m.x + 62, y: m.y - 14) }
+                if s.life == .active && session.stunt == nil { reticle.position(m); indicators.position(m); pops.position(x: m.x + 62, y: m.y - 14) }
             }.frame(width: w, height: h)
         }.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }

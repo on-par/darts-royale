@@ -26,6 +26,17 @@ enum CallTwist: Int, CaseIterable {
     }
 }
 
+/// One exact shot, found ahead of time by trying millions, so it can be filmed. It repeats for as long as the match runs.
+/// `clock` is the moment on the match clock it was found at: things that glide are back in the same place once per cycle.
+struct Stunt {
+    var blaster: String, x: Float, z: Float, yaw: Float, pitch: Float, clock: Float
+    static let all: [String: Stunt] = [
+        "boat": Stunt(blaster: "gumball", x: 20.929, z: 118.985, yaw: -2.5514, pitch: -0.0140, clock: 1.123),
+        "pier": Stunt(blaster: "superball", x: 12.915, z: 117.289, yaw: 2.4516, pitch: -0.0628, clock: 5.194),
+        "ring": Stunt(blaster: "superball", x: 20.844, z: 115.795, yaw: -2.7060, pitch: 0.0369, clock: 7.008),
+    ]
+}
+
 struct CallRules {
     var humans = 1, bots = 1
     var word = "FOAM"
@@ -33,6 +44,7 @@ struct CallRules {
     var place = CallPlace.beach
     var twists = false
     var playerBots = false          // tests and attract mode: every seat is a bot
+    var stunt: Stunt?               // captures: fire this one shot, over and over
     static let blasters = ["gumball", "skimmer", "popper", "dip"]
     static let maxSteps = 4
     static let planTime: Float = 75, attemptTime: Float = 30
@@ -111,17 +123,42 @@ extension Match {
             sideline(c)
         }
         soak.radius = 1000; soak.nextRadius = 1000; soak.finished = true
+        if let s = r.stunt { stage(s); return }
         say("Lou", "Call a shot, make the shot, and everybody else has to copy it. First one to spell \(r.word) buys the ice cream.", force: true)
         startTurn(0, fresh: true)
     }
     /// What everybody is holding this turn.
-    private var kit: [Blaster] { (call.twist == .superball ? ["superball"] : CallRules.blasters).map { Blaster(Arsenal.index($0)) } }
+    private var kit: [Blaster] { (call.rules.stunt.map { [$0.blaster] } ?? (call.twist == .superball ? ["superball"] : CallRules.blasters)).map { Blaster(Arsenal.index($0)) } }
     /// Everyone who is not up watches from the side.
     private func sideline(_ c: Contender) {
         let y = call.yard, k = Float(c.id), across = V3(y.benchStep.z, 0, -y.benchStep.x)
         c.pos = y.bench + y.benchStep * k + safeNormalize(across) * Float(c.id % 2) * 1.1; c.pos.y = groundY(c.pos, maxY: 2).y
         c.prevPos = c.pos; c.vel = .zero; c.aiming = false; c.last = Command(); c.life = .active
         c.yaw = yawPitch(flat((y.start + y.centre) / 2 - c.pos)).yaw; c.pitch = 0
+    }
+
+    // MARK: Stunts
+
+    /// Call the stunt and step up to it.
+    private func stage(_ s: Stunt) {
+        let g = call!, spec = Arsenal.index(s.blaster)
+        var p = V3(s.x, 0, s.z); p.y = groundY(p, maxY: 2).y
+        let t = g.yard.trace(imagined(p, spec, s.yaw, s.pitch, 0), world, time: s.clock)
+        g.call = .init(route: t.route, spec: spec, spot: p, yaw: s.yaw, pitch: s.pitch, bend: 0, path: t.points)
+        startAttempt(0)
+    }
+    /// Swing round to the aim, wait for whatever moves to come round, and fire on that tick.
+    func stuntCommand(_ s: Stunt) -> Command {
+        let g = call!, c = contenders[g.up]
+        var cmd = Command(); cmd.aim = true
+        guard g.phase == .attempt else { cmd.yaw = c.yaw; cmd.pitch = c.pitch; return cmd }
+        let dy = wrapAngle(s.yaw - c.yaw), dp = s.pitch - c.pitch, close = abs(dy) < 0.001 && abs(dp) < 0.001
+        cmd.yaw = close ? s.yaw : c.yaw + dy * 0.07; cmd.pitch = close ? s.pitch : c.pitch + dp * 0.07
+        var cycle: Float = 0
+        if let k = g.call, case .glide(_, let rate) = g.yard.targets[k.route.target].motion { cycle = 2 * .pi / rate }
+        let late = time + Match.dt - s.clock, since = cycle > 0 ? late - (late / cycle).rounded(.down) * cycle : late
+        cmd.fire = close && since >= 0 && since < Match.dt * 1.5
+        return cmd
     }
 
     // MARK: Turns
@@ -191,6 +228,7 @@ extension Match {
 
     private func settle() {
         let g = call!, matching = g.up != g.caller
+        if g.rules.stunt != nil { startAttempt(g.caller); return }
         if !matching {
             if g.made {
                 let a = g.active
@@ -241,7 +279,7 @@ extension Match {
         case .pass:
             if pressed { g.phase = g.call == nil ? .plan : .attempt; startClock(); g.last = cmd; g.last.fire = true; return }
         case .plan, .attempt:
-            g.timer -= dt
+            if g.rules.stunt == nil { g.timer -= dt }
             let planted = g.phase == .attempt || cmd.aim
             if planted {
                 if c.blaster.family == .disc { c.bend = clampf(c.bend + cmd.move.x * dt * 1.1, -1, 1) }

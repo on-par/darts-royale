@@ -82,6 +82,18 @@ final class GameSession: NSObject, PipelineSource {
     private let net: Lockstep?, flush: () -> Void
     private var menuOpen = false, dry: Float = 0
     var online: Bool { net != nil }
+    /// Set while a stunt is being filmed: the shot fires itself and the screen shows only the call.
+    var stunt: Stunt? { match.config.call.stunt }
+    /// How fast the match runs. A filmed shot can fly in slow motion, and everything drawn follows the same clock.
+    private var pace: Float {
+        #if targetEnvironment(simulator)
+        if stunt != nil, match.call.phase == .flight { return Self.slow }
+        #endif
+        return 1
+    }
+    #if targetEnvironment(simulator)
+    private static let slow = clampf(DebugLaunch.value("slow").flatMap(Float.init) ?? 1, 0.02, 1)
+    #endif
 
     init(config: MatchConfig, world: WorldRenderer, profile: ProfileData, rival: Rival? = nil, net: Lockstep? = nil, flush: @escaping () -> Void = {}, landscapeFlipped: @escaping () -> Bool) {
         self.net = net; self.flush = flush
@@ -136,7 +148,7 @@ final class GameSession: NSObject, PipelineSource {
     }
     func frame(_ r: SCNSceneRenderer, at t: TimeInterval) {
         if last == 0 { last = t }
-        let dt = Float(min(0.1, t - last)); last = t
+        let dt = Float(min(0.1, t - last)) * pace; last = t
         SCNTransaction.begin(); SCNTransaction.animationDuration = 0
         defer { SCNTransaction.commit() }
         if paused || ended { return }
@@ -147,13 +159,14 @@ final class GameSession: NSObject, PipelineSource {
         #endif
         var cmd = held ? Command() : readInput(dt)
         if !match.yours { yaw += wrapAngle(me.yaw - yaw) * min(1, dt * 14); pitch += (me.pitch - pitch) * min(1, dt * 14) }
+        if stunt != nil { yaw = me.yaw; pitch = me.pitch }
         placeCamera(dt, 0)
         cmd.yaw = yaw; cmd.pitch = pitch; cmd.aimPoint = aimPoint()
         acc = held ? 0 : acc + dt
         var steps = 0
         if let net { steps = stepTogether(net, cmd, dt) } else {
             while acc >= Match.dt && steps < 6 {
-                match.step(player: cmd); acc -= Match.dt; steps += 1
+                match.step(player: stunt.map(match.stuntCommand) ?? cmd); acc -= Match.dt; steps += 1
                 handle(match.events); match.events.removeAll(keepingCapacity: true)
             }
             if steps > 0 { pending = [] }
@@ -563,9 +576,9 @@ final class GameSession: NSObject, PipelineSource {
         for c in m.chests where !c.opened && c.kind != .toy { mark(1000 + c.id, c.pos + V3(0, c.fall + 3, 0), "\(Int(simd_length(c.pos - me.pos))) m", c.kind == .grail ? "crown.fill" : "shippingbox.fill", c.kind == .grail ? 0xFFC531 : 0x3FA7FF) }
         for (i, s) in m.map.stations.enumerated() where simd_length(s.pos - me.pos) < 28 { mark(5000 + i, s.pos + V3(0, 1.75, 0), s.label, "bell.fill", 0xFFD166) }
         if m.mode == .range { for (i, t) in m.map.targets.enumerated() where t.active && !t.label.isEmpty { mark(6000 + i, t.at(m.time) + V3(0, 0.95, 0), t.label, "", 0xFFFFFF) } }
-        if let g = m.call, g.phase == .plan || g.phase == .attempt { for (i, t) in g.yard.targets.enumerated() where g.phase == .plan || g.call?.route.target == i { mark(7000 + i, t.at(m.time) + V3(0, t.radius + 0.45, 0), t.name, g.call != nil ? "arrowtriangle.down.fill" : "", g.call != nil ? 0xFFC531 : 0xFFFFFF) } }
+        if let g = m.call, stunt == nil, g.phase == .plan || g.phase == .attempt { for (i, t) in g.yard.targets.enumerated() where g.phase == .plan || g.call?.route.target == i { mark(7000 + i, t.at(m.time) + V3(0, t.radius + 0.45, 0), t.name, g.call != nil ? "arrowtriangle.down.fill" : "", g.call != nil ? 0xFFC531 : 0xFFFFFF) } }
         h.markers = marks
-        let show = m.call.map { g -> Set<TouchButton> in !m.yours ? [.pause] : g.phase == .plan ? [.pause, .camera, .fire, .aim, .swap] : g.phase == .attempt ? [.pause, .camera, .fire, .aim] : [.pause] }
+        let show = m.call.map { g -> Set<TouchButton> in stunt != nil ? [] : !m.yours ? [.pause] : g.phase == .plan ? [.pause, .camera, .fire, .aim, .swap] : g.phase == .attempt ? [.pause, .camera, .fire, .aim] : [.pause] }
         let snap = h, use = h.prompt != nil, aim = aimToggle
         DispatchQueue.main.async { self.hud.s = snap; self.touchFeedback?(use, aim); self.touch.onButtons?(show); self.touch.onPhase?(snap.life, snap.drop?.canThrow ?? false) }
     }
