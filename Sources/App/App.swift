@@ -25,6 +25,7 @@ final class Delegate: NSObject, UIApplicationDelegate {
 }
 
 /// Launch arguments used for automated captures: -look '{"hair":3,"top":2}' -tab 1 -demo brawl -seed 3 -skip 40 -fp -bot -screen locker
+/// To film a trick shot: -demo callShot -stunt ring -slow 0.12 -eye '10,5,122,25,1,134'
 enum DebugLaunch {
     static let args = ProcessInfo.processInfo.arguments
     static func has(_ k: String) -> Bool { args.contains("-" + k) }
@@ -114,7 +115,8 @@ final class AppModel: ObservableObject {
         c.playerIsBot = DebugLaunch.has("bot"); c.call = call
         #if targetEnvironment(simulator)
         if DebugLaunch.mode == .callShot { c.call.playerBots = c.playerIsBot; if let n = DebugLaunch.value("people").flatMap(Int.init) { c.call.humans = n }
-            if let p = DebugLaunch.value("place"), let q = CallPlace.allCases.first(where: { "\($0)" == p }) { c.call.place = q }; if DebugLaunch.has("twists") { c.call.twists = true } }
+            if let p = DebugLaunch.value("place"), let q = CallPlace.allCases.first(where: { "\($0)" == p }) { c.call.place = q }; if DebugLaunch.has("twists") { c.call.twists = true }
+            if let s = DebugLaunch.value("stunt").flatMap({ Stunt.all[$0] }) { c.call.stunt = s; c.call.place = .beach; c.call.line = .off; c.call.twists = false } }
         #endif
         start(c)
     }
