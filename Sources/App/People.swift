@@ -41,7 +41,8 @@ final class People {
     private static let wear = Forge.arguments + """
     #pragma body
     { constexpr sampler ds(filter::linear, mip_filter::linear, address::repeat); float4 dt = detail.sample(ds, _surface.diffuseTexcoord * 9.0, int(grain + 0.5));
-      float2 nn = (dt.xy * 2.0 - 1.0) * relief; _surface.normal = normalize(_surface.normal + _surface.tangent * nn.x + _surface.bitangent * nn.y); _surface.roughness = saturate(_surface.roughness * (0.72 + 0.34 * dt.b)); }
+      float2 nn = (dt.xy * 2.0 - 1.0) * relief; _surface.normal = normalize(_surface.normal + _surface.tangent * nn.x + _surface.bitangent * nn.y); _surface.roughness = saturate(_surface.roughness * (0.72 + 0.34 * dt.b));
+      if (relief > 0.0) { float k = 1.0 - saturate(dot(normalize(_surface.view), normalize(_surface.normal))); _surface.emission.rgb += (_surface.diffuse.rgb * 0.5 + 0.05) * k * k * k * 0.45 * depths; } }      // the fine fibres of cloth catch the light edge-on
     """
     /// Light bleeds through skin: a soft red lift where a hard-surface shader would go black, and a faint sheen at grazing angles.
     private func skin(_ map: String) -> SCNMaterial {
