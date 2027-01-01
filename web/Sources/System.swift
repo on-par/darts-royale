@@ -151,7 +151,7 @@ enum DebugLaunch { static func has(_ k: String) -> Bool { false } }
 
 /// The sky and the surface maps are made by forge.js.
 final class Forge {
-    static let shared = Forge(), sunTurn = simd_quatf(angle: 0.75, axis: V3(0, 1, 0)) * simd_quatf(angle: -0.83, axis: V3(1, 0, 0)), arguments = ""
+    static let shared = Forge(), sunTurn = simd_quatf(angle: 0.75, axis: V3(0, 1, 0)) * simd_quatf(angle: -0.83, axis: V3(1, 0, 0)), arguments = "", sink = "", depthTable = ""
     let cube = 0, detail = 0
     static func dress(_ m: SCNMaterial, layer: Float, strength: Float = 1) { m.setValue(layer, forKey: "grain"); m.setValue(strength, forKey: "relief") }
 }

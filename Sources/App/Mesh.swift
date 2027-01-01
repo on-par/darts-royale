@@ -10,6 +10,10 @@ extension RGB {
     var ui: UIColor { UIColor(red: CGFloat(r), green: CGFloat(g), blue: CGFloat(b), alpha: 1) }
 }
 
+/// What a part is made of, where that is not the finish of the whole mesh: steel screws in a plastic shell, glass and chrome on a car.
+/// The number travels as a pattern id. `Materials.surfaceMod` and gl.js give each its roughness, metalness and clear coat.
+enum Stuff: Float { case glass = 18, chrome = 19, paint = 25, rubber = 26, steel = 27, brass = 28, foam = 29 }
+
 /// Accumulates primitives into one vertex buffer. The texture coordinate carries the surface pattern id and a packed accent colour.
 final class Mesh {
     var pos: [SIMD3<Float>] = [], nrm: [SIMD3<Float>] = [], col: [SIMD4<Float>] = [], uv: [SIMD2<Float>] = []
@@ -17,6 +21,9 @@ final class Mesh {
     var xf = matrix_identity_float4x4
     var pattern: Float = 0
     var accent: Float = 0
+    /// Colours that mean a stuff in this mesh. They apply wherever no pattern is set.
+    var stuff: [(color: SIMD4<Float>, id: Float)] = []
+    func made(_ s: [(RGB, Stuff)]) { stuff = s.map { ($0.0.linear, $0.1.rawValue) } }
 
     var isEmpty: Bool { idx.isEmpty }
     static func pack(_ c: RGB) -> Float { Float(Int(c.r * 15.99) * 256 + Int(c.g * 15.99) * 16 + Int(c.b * 15.99)) }
@@ -24,7 +31,7 @@ final class Mesh {
     @discardableResult
     func v(_ p: V3, _ n: V3, _ c: SIMD4<Float>) -> UInt32 {
         let q = xf * SIMD4(p, 1), m = xf * SIMD4(n, 0)
-        pos.append(V3(q.x, q.y, q.z)); nrm.append(safeNormalize(V3(m.x, m.y, m.z), V3(0, 1, 0))); col.append(c); uv.append(V2(pattern, accent))
+        pos.append(V3(q.x, q.y, q.z)); nrm.append(safeNormalize(V3(m.x, m.y, m.z), V3(0, 1, 0))); col.append(c); uv.append(V2(pattern == 0 && !stuff.isEmpty ? stuff.first { $0.color == c }?.id ?? 0 : pattern, accent))
         return UInt32(pos.count - 1)
     }
     /// Winding is fixed from the normals so callers never have to think about it.
@@ -245,7 +252,7 @@ final class Mesh {
         case .cylinder: at(m) { cylinder(.zero, r: h.x, h: p.size.y, p.color, seg: Mesh.segs(h.x), bevel: min(0.04, h.x * 0.2), sz: h.x > 0 ? h.z / h.x : 1) }
         case .frustum: at(m) { frustum(.zero, r0: h.x, r1: h.z, h: p.size.y, p.color, seg: Mesh.segs(max(h.x, h.z)), bevel: p.bevel, hollow: p.axis) }
         case .torus: at(m) { torus(.zero, R: h.x - h.y, r: h.y, p.color, seg: Mesh.segs(h.x), tube: h.y < 0.05 ? 6 : 10, sz: h.x > 0 ? h.z / h.x : 1) }
-        case .car: at(m) { car(p) }
+        case .car: made([(p.color, .paint), (RGB(0x1B2733), .glass), (RGB(0x1E2024), .rubber), (RGB(0xD9DEE4), .chrome)]); at(m) { car(p) }; stuff = []
         case .cone: at(m) { if p.finish == .foliage { needles(p) }; lathe(.zero, [V2(0, -h.y), V2(h.x, -h.y), V2(h.x * 0.12, h.y), V2(0, h.y)], p.finish == .foliage ? p.color.scaled(0.6) : p.color, seg: p.finish == .foliage ? 14 : min(24, Mesh.segs(h.x))) }
         case .sphere: let d = simd_reduce_max(p.size), big = d > 1.5, small = d < 0.3; at(m) { sphere(.zero, p.size, p.color, seg: big ? 32 : small ? 10 : 18, rings: big ? 20 : small ? 6 : 11) }
         case .blob: at(m) { let leafy = p.finish == .foliage && p.size.y > 0.2; blob(.zero, leafy ? p.size * 0.86 : p.size, leafy ? p.color.scaled(0.62) : p.color, seed: p.pos.x * 1.3 + p.pos.z * 0.7); if p.finish == .foliage { leaves(p) } }

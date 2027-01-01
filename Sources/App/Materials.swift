@@ -76,7 +76,8 @@ enum Materials {
         }
         _surface.diffuse.rgb = c * shade;
         // Shared surface maps: height-derived normals, roughness, lightness and the colours a surface brings of its own. Siding, brick, planks and the rest are all in these
-        int lay = pat >= 1 && pat <= 8 ? pat : pat == 10 ? 10 : pat == 11 ? 5 : pat >= 12 && pat <= 17 ? pat + 5 : int(grain + 0.5); bool thing = lay == 14 || lay == 15 || lay >= 21;      // a thing you hold, not a thing that stands in the weather
+        bool stuff = pat == 18 || pat == 19 || (pat >= 25 && pat <= 29);
+        int lay = pat >= 1 && pat <= 8 ? pat : pat == 10 ? 10 : pat == 11 ? 5 : pat >= 12 && pat <= 17 ? pat + 5 : pat == 19 || pat == 27 || pat == 28 ? 15 : stuff ? 14 : int(grain + 0.5); bool thing = lay == 14 || lay == 15 || lay >= 21;      // a thing you hold, not a thing that stands in the weather
         if (in.pat.x < 50.0) {
             float3 T = an.y > 0.7 ? float3(1, 0, 0) : (an.x > an.z ? float3(0, 0, 1) : float3(1, 0, 0)), B = an.y > 0.7 ? float3(0, 0, 1) : float3(0, 1, 0); float2 q = uv;
             if ((pat == 3 || pat == 17) && an.y > 0.7) { q = uv.yx; float3 t = T; T = B; B = t; }
@@ -84,17 +85,32 @@ enum Materials {
             if (pat == 7 && an.y > 0.7) { q = in.wpos.xz; }
             const float2 rep[23] = { float2(1.5), float2(1.6, 1.4545), float2(2, 1.4545), float2(2, 1.6), float2(2, 1.6), float2(2.5), float2(3), float2(1.6), float2(0.35), float2(2.6), float2(1.1), float2(2.2), float2(2.4), float2(2.5), float2(0.14), float2(0.4), float2(3.7), float2(2.4), float2(0.9, 1.8), float2(1.2), float2(2.4, 1.6), float2(0.06), float2(0.048) };
             constexpr sampler ds(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(4));
-            float4 dt = detail.sample(ds, q / rep[lay], lay); float2 nn = (dt.xy * 2.0 - 1.0) * relief; nn = select(nn, float2(0.0), abs(nn) < 0.006);
+            \(Forge.depthTable)
+            // What this part is made of, where that is not the finish of the whole mesh (Stuff in Mesh.swift): roughness, metalness, clear coat
+            if (stuff) { float3 made = pat == 18 ? float3(0.06, 0.0, 1.0) : pat == 19 ? float3(0.12, 1.0, 0.0) : pat == 25 ? float3(0.42, 0.45, 1.0) : pat == 26 ? float3(0.80, 0.0, 0.0) : pat == 27 ? float3(0.30, 1.0, 0.0) : pat == 28 ? float3(0.24, 1.0, 0.0) : float3(0.95, 0.0, 0.0); _surface.roughness = made.x; _surface.metalness = made.y; _surface.clearCoat = made.z; }
+            float2 size = rep[lay], gx = dfdx(q) / size, gy = dfdy(q) / size; float near = 1.0 - smoothstep(14.0, 26.0, length(_surface.position));
+            if (steps > 0.0 && near > 0.0 && lay > 0 && lay != 8 && lay != 10 && !thing) { // looks down into the height map, so bricks stand in front of their mortar
+                float3 Vo = normalize((scn_node.inverseModelViewTransform * float4(_surface.view, 0.0)).xyz), V = float3(dot(Vo, T), dot(Vo, B), dot(Vo, normalize(in.wnrm))); float deep = deeps[lay] * 2.0 * near;
+                \(Forge.sink)
+            }
+            float4 tr = traits.sample(ds, q / size, lay, gradient2d(gx, gy)); _surface.ambientOcclusion *= mix(1.0, tr.g, min(relief, 1.0) * depths); _surface.diffuse.rgb *= mix(1.0, tr.g, min(relief, 1.0) * depths * 0.35);
+            float4 dt = detail.sample(ds, q / size, lay, gradient2d(gx, gy)); float2 nn = (dt.xy * 2.0 - 1.0) * relief; nn = select(nn, float2(0.0), abs(nn) < 0.006);
             float3 on = normalize(in.wnrm); float3 bend = T * nn.x + B * nn.y;
-            float4 hu = hues.sample(ds, q / rep[lay], lay); _surface.diffuse.rgb = _surface.diffuse.rgb * dt.a * 2.0 * (1.0 - hu.a) + hu.rgb * hu.rgb;      // mortar, bare wood, rust, moss: colours the surface brings of its own
-            _surface.roughness = lay == int(grain + 0.5) ? saturate(_surface.roughness * dt.b * 1.18) : (_surface.roughness < 0.5 ? dt.b * 0.62 : dt.b);
+            float4 hu = hues.sample(ds, q / size, lay, gradient2d(gx, gy)); _surface.diffuse.rgb = _surface.diffuse.rgb * dt.a * 2.0 * (1.0 - hu.a) + hu.rgb * hu.rgb;      // mortar, bare wood, rust, moss: colours the surface brings of its own
+            _surface.roughness = stuff || lay == int(grain + 0.5) ? saturate(_surface.roughness * dt.b * 1.18) : (_surface.roughness < 0.5 ? dt.b * 0.62 : dt.b);
+            if (lay == 7) {      // sheet with no colour to speak of is bare galvanised steel between its rust. Coloured sheet is painted
+                float3 k = _surface.diffuse.rgb; float most = max(k.r, max(k.g, k.b)), least = min(k.r, min(k.g, k.b)), pale = tr.b * (1.0 - smoothstep(0.16, 0.40, (most - least) / max(most, 0.02) * (1.0 - hu.a))) * depths * 0.7;
+                _surface.metalness = max(_surface.metalness, pale); _surface.diffuse.rgb = mix(k, mix(k, float3(0.46, 0.48, 0.50) * dt.a * 2.0, 0.55), pale);
+            }
+            if (pat == 25) { float2 f = float2(dr_hash(floor(q * 260.0)), dr_hash(floor(q * 260.0) + 7.0)) - 0.5; bend += (T * f.x + B * f.y) * 0.10 * (1.0 - smoothstep(0.3, 1.0, (abs(gx.x) + abs(gy.x)) * size.x * 260.0)); }      // flakes of metal in car paint
             if (!thing && lay != 10 && wear > 0.0) {      // no wall is one colour: patches a few metres across hide the repeat, and rain leaves runs down anything upright
                 _surface.diffuse.rgb *= 1.0 + wear * 0.22 * (dr_noise(uv * 0.23 + 3.1) * 0.6 + dr_noise(uv * 0.71) * 0.4 - 0.5);
                 if (an.y < 0.7) { float run = smoothstep(0.26, 0.60, dr_noise(float2(uv.x * 2.6, uv.y * 0.22)) * dr_noise(float2(uv.x * 9.0, uv.y * 0.5 + 7.0))) * wear; _surface.diffuse.rgb *= 1.0 - 0.17 * run; _surface.roughness = min(1.0, _surface.roughness + 0.10 * run); }
             }
             if (wear > 0.0 && pat != 10) { // nothing is clean: one map of wear, turned off the pattern's grid so the two never line up
-                float4 w = detail.sample(ds, float2(q.x * 0.8 + q.y * 0.6, q.y * 0.8 - q.x * 0.6) / (thing ? 0.35 : 3.7), 16); float shiny = 1.0 - smoothstep(0.3, 0.62, _surface.roughness), grime = w.a * wear, smear = (w.b - 0.5) * wear, metal = _surface.metalness;
-                float2 sc = (w.xy * 2.0 - 1.0) * wear * (0.25 + shiny); sc = select(sc, float2(0.0), abs(sc) < 0.006); bend += (T * 0.8 + B * 0.6) * sc.x + (B * 0.8 - T * 0.6) * sc.y;      // scuffs show most on what shines
+                float worn = wear * (pat == 18 || pat == 19 || pat == 25 ? 0.2 : 1.0);      // paint, chrome and window glass get polished: at full strength the grime reads as camouflage
+                float4 w = detail.sample(ds, float2(q.x * 0.8 + q.y * 0.6, q.y * 0.8 - q.x * 0.6) / (thing ? 0.35 : 3.7), 16); float shiny = 1.0 - smoothstep(0.3, 0.62, _surface.roughness), grime = w.a * worn, smear = (w.b - 0.5) * worn, metal = _surface.metalness;
+                float2 sc = (w.xy * 2.0 - 1.0) * worn * (0.25 + shiny); sc = select(sc, float2(0.0), abs(sc) < 0.006); bend += (T * 0.8 + B * 0.6) * sc.x + (B * 0.8 - T * 0.6) * sc.y;      // scuffs show most on what shines
                 _surface.roughness = clamp(_surface.roughness + smear * mix(0.14, 0.36, shiny) + grime * mix(0.06, 0.30, shiny), 0.045, 1.0);      // smears and dirt dull a polished surface far more than a rough one
                 _surface.diffuse.rgb = mix(_surface.diffuse.rgb, _surface.diffuse.rgb * float3(0.60, 0.50, 0.40), grime * metal * 0.5) * (1.0 - grime * mix(0.12, 0.26, metal)); _surface.metalness = metal * (1.0 - grime * 0.6);      // where metal has tarnished it is no longer bare metal
             }

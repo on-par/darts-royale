@@ -177,6 +177,25 @@ static Surf surfaceAt(int l, float2 uv) {
     float f = abs(fract(uv.x * 8.0) - 0.5) * 2.0, rib = sqrt(saturate(1.0 - f * f * 1.6));
     return surf(rib * 0.0012, 0.84 + 0.18 * rib, 0.80 + 0.10 * (1.0 - rib), none);
 }
+/// The lowest and highest point of each surface, in metres. Display shaders use the difference as how deep the surface goes (`Forge.arguments` on iOS, copied out by surfaces.mjs for the page).
+static float2 rangeOf(int l) {
+    if (l == 0) return float2(-0.001, 0.0025); if (l == 1) return float2(0.0, 0.0143); if (l == 2) return float2(0.0, 0.0133); if (l == 3) return float2(0.002, 0.0142); if (l == 4) return float2(-0.004, 0.0245); if (l == 5) return float2(0.0, 0.007);
+    if (l == 6) return float2(-0.001, 0.0045); if (l == 7) return float2(-0.013, 0.0116); if (l == 8) return float2(0.001, 0.0046); if (l == 9) return float2(0.010, 0.040); if (l == 10) return float2(0.010, 0.035); if (l == 11) return float2(0.003, 0.018);
+    if (l == 12) return float2(-0.005, 0.005); if (l == 13) return float2(0.0, 0.0135); if (l == 14) return float2(0.0, 0.00005); if (l == 15) return float2(0.0, 0.00007); if (l == 16) return float2(-0.0006, 0.0); if (l == 17) return float2(0.0, 0.0127);
+    if (l == 18) return float2(0.0, 0.0233); if (l == 19) return float2(0.0, 0.0096); if (l == 20) return float2(0.0, 0.036); if (l == 21) return float2(0.0, 0.0007); return float2(0.0, 0.0012);
+}
+/// The rest of what a physically based surface needs. x: height, 0 to 1 over its range. y: how much of the sky a point sees past its neighbours. z: how much of it is bare metal. w: how much of it lies under a clear glaze.
+static float4 traitsAt(int l, float2 uv) {
+    Surf c = surfaceAt(l, uv); float2 range = rangeOf(l), size = tileOf(l); float deep = range.y - range.x, open = 0.0;
+    for (int k = 0; k < 8; k++) {
+        float a = (float(k) + 0.5) * 0.7854, rise = 0.0; float2 d = float2(cos(a), sin(a));
+        for (int j = 0; j < 2; j++) { float r = deep * (j == 0 ? 0.6 : 2.0) + 0.0005 * size.x; rise = max(rise, (surfaceAt(l, fract(uv + d * r / size + 1.0)).h - c.h) / r); }
+        open += 1.0 - rise / sqrt(1.0 + rise * rise);
+    }
+    float rust = saturate((c.over.r - c.over.b * 2.0) * 14.0), metal = l == 15 ? 1.0 : l == 7 ? 1.0 - rust : 0.0;
+    float glaze = l == 5 ? 1.0 - saturate(c.over.a * 1.15) : l == 12 ? smoothstep(0.55, 0.38, c.r) * 0.8 : 0.0;
+    return float4(saturate((c.h - range.x) / deep), open / 8.0, metal, glaze);
+}
 // SURFACES-END
 
 /// rg: normal, b: roughness, a: lightness at half scale. One surface at a time, so no single piece of work holds the GPU for long.
@@ -192,6 +211,11 @@ kernel void forgeHues(texture2d_array<float, access::write> out [[texture(0)]], 
     int l = layer; float2 e = 1.0 / float2(out.get_width(), out.get_height()); float4 s = float4(0.0);
     for (int k = 0; k < 4; k++) s += surfaceAt(l, (float2(id.xy) + 0.25 + 0.5 * float2(k & 1, k >> 1)) * e).over;
     s *= 0.25; out.write(float4(sqrt(s.rgb), s.a), id.xy, uint(l));
+}
+
+/// Height, occlusion, bare metal and glaze, at half the size.
+kernel void forgeTraits(texture2d_array<float, access::write> out [[texture(0)]], constant int &layer [[buffer(0)]], uint3 id [[thread_position_in_grid]]) {
+    out.write(traitsAt(layer, (float2(id.xy) + 0.5) / float2(out.get_width(), out.get_height())), id.xy, uint(layer));
 }
 
 // MARK: Sky

@@ -1,6 +1,6 @@
 // Draws what the game describes. Each frame Swift hands over a list of draws (Bridge.swift); this groups them into instanced batches, then:
 // shadow maps -> HDR scene with sky, sea and haze -> bloom -> ACES tone curve. The surface shaders are ports of Materials.swift and Post.metal.
-import { METAL, TILES, compile, finish, forge } from './forge.js';
+import { METAL, TILES, RANGES, GLOSSES, compile, finish, forge } from './forge.js';
 
 const SUN = [0.460, 0.738, 0.494], LOOKS = ['surface', 'flat', 'foliage', 'ground', 'sea', 'soak', 'person', 'hair', 'fuzz', 'vest', 'sign', 'glow'];
 const SKINNED = new Set(['person', 'hair', 'fuzz', 'vest']);
@@ -48,10 +48,12 @@ in vec2 vPat; in vec2 vSeed; void main() {
 #endif
 }`;
 
-const COMMON = METAL + `
+const COMMON = METAL + RANGES + `
+const vec2 tiles[${TILES.length}] = vec2[${TILES.length}](${TILES.map(t => `vec2(${t[0].toFixed(4)}, ${t[1].toFixed(4)})`)}); const float GLOSSES = ${GLOSSES}.0;
 in vec3 vPos, vNrm, wPos, wNrm; in vec4 vCol; in vec2 vPat; in float vFade; flat in mat3 vTurn; out vec4 o;
 uniform vec3 eye, sun; uniform vec4 tint, feel, extra; uniform float time;      // feel: roughness, metalness, clear coat, normal strength. extra: grain, relief, glass, level
-uniform sampler2D sky, light, map, bumps; uniform highp sampler2DArray detail, hues; uniform highp sampler2DArrayShadow shade; uniform mat4 cast0, cast1; uniform vec3 reachOf; uniform int soft;
+uniform sampler2D sky, light, map, bumps; uniform highp sampler2DArray detail, hues, traits; uniform sampler2D glossy; uniform float steps, depths; uniform samplerCube town; uniform vec4 centre;      // town: the surroundings seen from centre, and how strongly they show
+ uniform highp sampler2DArrayShadow shade; uniform mat4 cast0, cast1; uniform vec3 reachOf; uniform int soft;
 uniform sampler2D mirror; uniform vec4 glassy; uniform float cut, hazy;      // hazy: how strongly distance drains colour and contrast. glassy: height of the water that is a mirror this frame, 1 for the sea or 2 for the pond, and one pixel of the picture. cut: nothing below this height is drawn
 vec2 skyUV(vec3 d) { return vec2(fract(atan(d.x, -d.z) / 6.28318), 0.5 - asin(clamp(d.y, -1.0, 1.0)) / 3.14159); }
 float dr_hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -69,17 +71,44 @@ float sunlit(vec3 p, vec3 n) {
   float s = max(e.x, e.y) < 0.49 ? tap(a, 0.0, 0.0011) : all(lessThan(abs(b - 0.5), vec3(0.5))) ? tap(b, 1.0, 0.0006) : 1.0;
   return mix(1.0, s, fade);
 }
+// What a surface is made of beyond its colour, roughness and metalness, set before lit(). open: how much sky it sees past its own bumps. bare: how much sun gets past them. fuzz: how much of it is fine fibres that catch the light edge-on
+float open = 1.0, bare = 1.0, fuzz = 0.0;
+/// Walks the line of sight down into a surface's height map, so near relief hides what is behind it, then walks back up towards the sun for the shadow one bump throws on the next.
+/// q: metres along the surface. V and S: to the eye and to the sun, along the surface's two directions and out of it. Returns how far to slide q.
+vec2 sink(vec2 q, int lay, vec3 V, vec3 S, float fade) {
+  vec2 size = tiles[lay], range = rangeOf(lay), gx = dFdx(q) / size, gy = dFdy(q) / size, slope = -V.xy / max(V.z, 0.28); float deep = (range.y - range.x) * 1.6 * fade, n = steps, d = 0.0, was = 0.0, h = 0.0, prev = 0.0; vec2 at = q;
+  #define DIP(p) (deep * (1.0 - textureGrad(traits, vec3((p) / size, float(lay)), gx, gy).r))
+  for (int i = 0; i < 24; i++) { h = DIP(q + slope * d); if (d >= h || float(i) >= n) break; was = d; prev = h; d += deep / n; }
+  float over = d - h, under = prev - was; d = max(d > 0.0 ? mix(d, was, saturate(over / max(over + under, 1e-6))) : 0.0, 0.0); at = q + slope * d;
+  if (S.z > 0.02) { vec2 up = S.xy / max(S.z, 0.2); float block = 0.0; for (int i = 1; i <= 5; i++) { float k = float(i) / 5.0 * d; block = max(block, (d - k - DIP(at + up * k)) * (1.2 - float(i) / 6.0)); } bare = 1.0 - saturate(block / deep * 5.0) * 0.85 * fade; }
+  return at - q;
+}
+/// How much of the sky a polished layer sends on, for a colour seen straight on and one seen edge-on (after Karis).
+vec2 split(float rough, float nv) { vec4 r = rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04); float a = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y; return vec2(-1.04, 1.04) * a + r.zw; }
+/// What lies in direction r, as blurred as the surface is rough: the town, where the probe saw some, and sky behind it. The surroundings are treated as a ball at least 9 m in radius, so near walls sit about where they should.
+vec3 sheen(vec3 r, float rough) {
+  vec3 sky1 = textureLod(glossy, skyUV(r), rough * GLOSSES).rgb; if (centre.w <= 0.0) return sky1;
+  vec3 d = wPos - centre.xyz; float b = dot(d, r), far = dot(d, d), k = far - max(81.0, far * 1.6), w = centre.w * (1.0 - smoothstep(25.0, 60.0, length(d))); if (w <= 0.0) return sky1;
+  vec4 p = textureLod(town, d + r * (sqrt(b * b - k) - b), sqrt(rough) * 5.5); return mix(sky1, min(p.rgb, 6.0) + sky1 * (1.0 - p.a), w);
+}
 /// Sun, sky and their reflections on a surface.
 vec3 lit(vec3 c, vec3 n, float rough, float metal, float coat, float through) {
   vec3 v = normalize(eye - wPos), h = normalize(v + sun), gn = normalize(wNrm); if (dot(gn, v) < 0.0) gn = -gn; float nl = saturate(dot(n, sun)), nv = max(dot(n, v), 0.02), nh = saturate(dot(n, h)), vh = saturate(dot(v, h));
-  float s = nl > 0.0 || through > 0.0 ? sunlit(wPos, gn) : 0.0; rough = clamp(rough, 0.045, 1.0); float a = rough * rough, a2 = a * a, d = nh * nh * (a2 - 1.0) + 1.0;
-  vec3 f0 = mix(vec3(0.04), c, metal), F = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0), day = vec3(1.0, 0.93, 0.82) * 3.3;
-  float k = a * 0.5 + 0.0001, G = 0.25 / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k));
-  vec3 direct = day * s * (nl * (c * (1.0 - metal) * (1.0 - F) + F * min(a2 / (d * d) * G, 40.0)) + through * c * saturate(-dot(n, sun) + 0.35) * 0.35);
-  float dark = mix(0.62, 1.0, saturate(gn.y * 0.5 + 0.75)) * mix(0.80, 1.0, s);      // stands in for ambient occlusion: less sky under eaves and in shade
-  vec3 around = texture(light, skyUV(n)).rgb * c * (1.0 - metal) * dark, r = reflect(-v, n); r.y = abs(r.y) * 0.98 + 0.02;
-  vec3 e = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - nv, 5.0), shine = min(textureLod(sky, skyUV(r), rough * 7.0 + 1.0).rgb, 6.0) * e * dark * mix(0.55, 1.0, s) / (1.0 + a2);
-  if (coat > 0.0) { float q = 0.0144, w = nh * nh * (q * q - 1.0) + 1.0, Fc = 0.04 + 0.96 * pow(1.0 - vh, 5.0), Fe = 0.04 + 0.96 * pow(1.0 - nv, 5.0); direct += day * s * nl * coat * Fc * min(q * q / (w * w) * 0.25 / max(vh * vh, 0.1), 60.0); shine += min(textureLod(sky, skyUV(r), 2.0).rgb, 6.0) * coat * Fe * dark * mix(0.35, 1.0, s); }
+  float s = nl > 0.0 || through > 0.0 ? sunlit(wPos, gn) : 0.0; vec3 nx = dFdx(n), ny = dFdy(n); rough = clamp(rough, 0.045, 1.0); float sky0 = s; s *= bare;
+  float a = rough * rough; a = sqrt(saturate(a * a + min(0.5 * (dot(nx, nx) + dot(ny, ny)), 0.18))); rough = sqrt(a);      // bumps too small for a pixel spread the highlight instead of sparkling
+  vec3 base = c * (1.0 - metal), f0 = mix(vec3(0.04), c, metal), day = vec3(1.0, 0.93, 0.82) * 3.3; vec2 dfg = split(rough, nv); float whole = dfg.x + dfg.y; vec3 again = 1.0 + f0 * (1.0 / max(whole, 0.2) - 1.0);      // light that bounces more than once between the facets, which rough metal needs to keep its colour
+  // The sun: GGX facets that shadow and hide each other together, over a diffuse layer that brightens edge-on as it gets rougher (Burley)
+  float a2 = a * a, d = nh * nh * (a2 - 1.0) + 1.0, G = 0.5 / max(nl * sqrt(nv * nv * (1.0 - a2) + a2) + nv * sqrt(nl * nl * (1.0 - a2) + a2), 1e-4), f9 = 2.0 * vh * vh * rough - 0.5; vec3 F = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);
+  vec3 direct = day * s * (nl * (base * (1.0 - F) * (1.0 + f9 * pow(1.0 - nl, 5.0)) * (1.0 + f9 * pow(1.0 - nv, 5.0)) + F * again * min(a2 / (d * d) * G, 40.0)) + through * c * saturate(-dot(n, sun) + 0.35) * 0.35);
+  float dark = mix(0.62, 1.0, saturate(gn.y * 0.5 + 0.75)) * mix(0.80, 1.0, sky0);      // stands in for ambient occlusion: less sky under eaves and in shade
+  vec3 pale = max(vec3(open), ((open * (2.0404 * c - 0.3324) + (-4.7951 * c + 0.6417)) * open + (2.7552 * c + 0.6903)) * open), sky1 = texture(light, skyUV(n)).rgb;      // pale hollows pass light between their sides, so they darken less
+  vec3 r = reflect(-v, n), E = f0 * dfg.x + dfg.y; float seen = saturate(pow(nv + open, exp2(-16.0 * a - 1.0)) - 1.0 + open), rim = saturate(1.0 + dot(r, gn)); seen *= rim * rim * mix(dark * mix(0.65, 1.0, sky0), 1.0, centre.w * 0.8);
+  vec3 around = sky1 * base * (1.0 - E) * dark * pale, shine = sheen(normalize(mix(r, n, a * a * 0.5)), rough) * E * again * seen;
+  if (fuzz > 0.0) { float e = 1.0 - nv, k = 1.0 - nh * nh; vec3 t = mix(vec3(dot(c, vec3(0.3, 0.6, 0.1))), c, 0.6) * 0.8 + 0.08; direct += day * s * nl * fuzz * t * 0.9 * k * k / max(4.0 * (nl + nv - nl * nv), 0.2); around += sky1 * t * fuzz * dark * open * e * e * e * 0.9; }
+  if (coat > 0.0) { // a clear layer on top takes its share of the light first. It is smoother than what it covers, so it follows the shape more than the grain
+    vec3 cn = normalize(mix(n, gn, 0.6)), cr = reflect(-v, cn); float cv = max(dot(cn, v), 0.02), cl = saturate(dot(cn, sun)), ch = saturate(dot(cn, h)), q = 0.0081, w = ch * ch * (q * q - 1.0) + 1.0, Fc = (0.04 + 0.96 * pow(1.0 - vh, 5.0)) * coat, Fe = (0.04 + 0.96 * pow(1.0 - cv, 5.0)) * coat;
+    direct = direct * (1.0 - Fc) + day * s * cl * Fc * min(q * q / (w * w) * 0.25 / max(vh * vh, 0.1), 60.0); around *= 1.0 - Fe; shine = shine * (1.0 - Fe) + sheen(cr, 0.09) * Fe * mix(dark * mix(0.75, 1.0, sky0), 1.0, centre.w * 0.8) * mix(0.5, 1.0, open);
+  }
   return direct + around + shine;
 }
 /// Haze: thicker near the ground, blue looking away from the sun and golden towards it.
@@ -115,30 +144,40 @@ void main() {
   else if (pat == 22) c = mix(c, accent, smoothstep(-0.35, 0.15, vPos.z));
   else if (pat == 23) { vec2 b = floor(vPos.zy * 28.0); c = mix(c, accent, step(0.5, mod(abs(b.x + b.y), 2.0))); }
   else if (pat == 24) { float n = dr_noise(vPos.zy * 14.0); c = mix(c * 0.35, accent, n * n * 1.3); c += step(0.985, dr_hash(floor(vPos.zy * 160.0))) * 0.9; }
-  c *= sh; vec3 n = normalize(wNrm); float rough = feel.x, metal = feel.y;
+  c *= sh; vec3 n = normalize(wNrm); float rough = feel.x, metal = feel.y, coat = feel.z;
   if (extra.z > 0.5) { vec2 q = vPos.xz * 1.7; n = normalize(n + 0.05 * vec3(sin(q.x * 2.0 + time * 1.7) + sin(q.y * 3.1 - time * 1.3), 0.0, cos(q.y * 2.4 + time * 1.5))); }
   if (vPat.x < 50.0) { // shared detail maps: normals, roughness and fine colour on the same grid as the pattern
-    int lay = pat >= 1 && pat <= 8 ? pat : pat == 10 ? 10 : pat == 11 ? 5 : pat >= 12 && pat <= 17 ? pat + 5 : int(extra.x + 0.5); bool thing = lay == 14 || lay == 15 || lay >= 21;      // a thing you hold, not a thing that stands in the weather
+    bool stuff = pat == 18 || pat == 19 || (pat >= 25 && pat <= 29);
+    int lay = pat >= 1 && pat <= 8 ? pat : pat == 10 ? 10 : pat == 11 ? 5 : pat >= 12 && pat <= 17 ? pat + 5 : pat == 19 || pat == 27 || pat == 28 ? 15 : stuff ? 14 : int(extra.x + 0.5); bool thing = lay == 14 || lay == 15 || lay >= 21;      // a thing you hold, not a thing that stands in the weather
     vec3 T = an.y > 0.7 ? vec3(1.0, 0.0, 0.0) : (an.x > an.z ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)), B = an.y > 0.7 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0); vec2 q = uv;
     if ((pat == 3 || pat == 17) && an.y > 0.7) { q = uv.yx; vec3 t = T; T = B; B = t; }
     if (pat == 4) { bool side = an.x > an.z; q = vec2(side ? vPos.z : vPos.x, vPos.y); T = side ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0); B = vec3(0.0, 1.0, 0.0); }
-    vec4 dt = texture(detail, vec3(q / tiles[lay], float(lay))); vec2 nn = (dt.xy * 2.0 - 1.0) * extra.y; nn *= step(0.006, abs(nn)); vec3 on = normalize(vNrm), bend = T * nn.x + B * nn.y;
-    vec4 hu = texture(hues, vec3(q / tiles[lay], float(lay))); c = c * dt.a * 2.0 * (1.0 - hu.a) + hu.rgb * hu.rgb;      // mortar, bare wood, rust, moss: colours the surface brings of its own
-    rough = lay == int(extra.x + 0.5) ? saturate(rough * dt.b * 1.18) : (rough < 0.5 ? dt.b * 0.62 : dt.b);
+    // What this part is made of, where that is not the finish of the whole mesh (Stuff in Mesh.swift): roughness, metalness, clear coat
+    if (stuff) { vec3 made = pat == 18 ? vec3(0.06, 0.0, 1.0) : pat == 19 ? vec3(0.12, 1.0, 0.0) : pat == 25 ? vec3(0.42, 0.45, 1.0) : pat == 26 ? vec3(0.80, 0.0, 0.0) : pat == 27 ? vec3(0.30, 1.0, 0.0) : pat == 28 ? vec3(0.24, 1.0, 0.0) : vec3(0.95, 0.0, 0.0); rough = made.x; metal = made.y; coat = made.z; }
+    vec3 on = normalize(vNrm); vec2 size = tiles[lay], gx = dFdx(q) / size, gy = dFdy(q) / size; float near = 1.0 - smoothstep(14.0, 26.0, distance(eye, wPos));
+    if (steps > 0.0 && near > 0.0 && lay > 0 && lay != 8 && lay != 10 && lay < 21 && !thing) { vec3 V = normalize((eye - wPos) * vTurn), S = normalize(sun * vTurn); q += sink(q, lay, vec3(dot(V, T), dot(V, B), dot(V, on)), vec3(dot(S, T), dot(S, B), dot(S, on)), near); }
+    vec3 at = vec3(q / size, float(lay)); vec4 dt = textureGrad(detail, at, gx, gy), tr = textureGrad(traits, at, gx, gy); vec2 nn = (dt.xy * 2.0 - 1.0) * extra.y; nn *= step(0.006, abs(nn)); vec3 bend = T * nn.x + B * nn.y; open = mix(1.0, tr.g, min(extra.y, 1.0) * depths); coat = max(coat, tr.a * depths); fuzz = pat == 8 || pat == 29 ? 0.6 : 0.0;
+    vec4 hu = textureGrad(hues, at, gx, gy); c = c * dt.a * 2.0 * (1.0 - hu.a) + hu.rgb * hu.rgb;      // mortar, bare wood, rust, moss: colours the surface brings of its own
+    rough = stuff || lay == int(extra.x + 0.5) ? saturate(rough * dt.b * 1.18) : (rough < 0.5 ? dt.b * 0.62 : dt.b);
+    if (lay == 7) {      // sheet with no colour to speak of is bare galvanised steel between its rust. Coloured sheet is painted
+      float pale = tr.b * (1.0 - smoothstep(0.16, 0.40, (max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b))) / max(max(c.r, max(c.g, c.b)), 0.02) * (1.0 - hu.a))) * depths * 0.7; metal = max(metal, pale); c = mix(c, mix(c, vec3(0.46, 0.48, 0.50) * dt.a * 2.0, 0.55), pale);
+    }
+    if (pat == 25) { vec2 f = vec2(dr_hash(floor(q * 260.0)), dr_hash(floor(q * 260.0) + 7.0)) - 0.5; bend += (T * f.x + B * f.y) * 0.10 * (1.0 - smoothstep(0.3, 1.0, (abs(gx.x) + abs(gy.x)) * size.x * 260.0)); }      // flakes of metal in car paint
     if (!thing && lay != 10 && wear > 0.0) {      // no wall is one colour: patches a few metres across hide the repeat, and rain leaves runs down anything upright
       c *= 1.0 + wear * 0.22 * (dr_noise(uv * 0.23 + 3.1) * 0.6 + dr_noise(uv * 0.71) * 0.4 - 0.5);
       if (an.y < 0.7) { float run = smoothstep(0.26, 0.60, dr_noise(vec2(uv.x * 2.6, uv.y * 0.22)) * dr_noise(vec2(uv.x * 9.0, uv.y * 0.5 + 7.0))) * wear; c *= 1.0 - 0.17 * run; rough = min(1.0, rough + 0.10 * run); }
     }
     if (wear > 0.0 && extra.z < 0.5 && pat != 10) { // nothing is clean: one map of wear, turned off the pattern's grid so the two never line up
-      vec4 w = texture(detail, vec3(vec2(q.x * 0.8 + q.y * 0.6, q.y * 0.8 - q.x * 0.6) / (thing ? 0.35 : 3.7), 16.0)); float shiny = 1.0 - smoothstep(0.3, 0.62, rough), grime = w.a * wear, smear = (w.b - 0.5) * wear;
-      vec2 sc = (w.xy * 2.0 - 1.0) * wear * (0.25 + shiny); sc *= step(0.006, abs(sc)); bend += (T * 0.8 + B * 0.6) * sc.x + (B * 0.8 - T * 0.6) * sc.y;      // scuffs show most on what shines
+      float worn = wear * (pat == 18 || pat == 19 || pat == 25 ? 0.2 : 1.0);      // paint, chrome and window glass get polished: at full strength the grime reads as camouflage
+      vec4 w = texture(detail, vec3(vec2(q.x * 0.8 + q.y * 0.6, q.y * 0.8 - q.x * 0.6) / (thing ? 0.35 : 3.7), 16.0)); float shiny = 1.0 - smoothstep(0.3, 0.62, rough), grime = w.a * worn, smear = (w.b - 0.5) * worn;
+      vec2 sc = (w.xy * 2.0 - 1.0) * worn * (0.25 + shiny); sc *= step(0.006, abs(sc)); bend += (T * 0.8 + B * 0.6) * sc.x + (B * 0.8 - T * 0.6) * sc.y;      // scuffs show most on what shines
       rough = clamp(rough + smear * mix(0.14, 0.36, shiny) + grime * mix(0.06, 0.30, shiny), 0.045, 1.0);      // smears and dirt dull a polished surface far more than a rough one
       c = mix(c, c * vec3(0.60, 0.50, 0.40), grime * metal * 0.5) * (1.0 - grime * mix(0.12, 0.26, metal)); metal *= 1.0 - grime * 0.6;      // where metal has tarnished it is no longer bare metal
     }
     bend -= on * dot(on, bend); n = normalize(n + vTurn * bend / max(length(vTurn * on), 0.0001));
   }
   if (!gl_FrontFacing && through == 0.0) n = -n;
-  vec3 col = lit(c, n, rough, metal, feel.z, through); float al = tint.a;
+  vec3 col = lit(c, n, rough, metal, coat, through); float al = tint.a;
   if (extra.z > 0.5 && glassy.y == 2.0 && abs(wPos.y - glassy.x) < 0.06 && wNrm.y > 0.9) {      // the pond: what stands round it upside down, bent by the ripples
     float F = 0.04 + 0.96 * pow(1.0 - saturate(normalize(eye - wPos).y), 5.0); vec4 m = texture(mirror, gl_FragCoord.xy * glassy.zw + n.xz * 0.05); F = min(F * 1.25 + 0.06, 1.0) * m.a; col = mix(col, min(m.rgb, 5.0), F); al = mix(al, 1.0, F);
   }
@@ -153,12 +192,14 @@ void main() {
   c *= 1.0 + grey * (near * stone - seam * 0.32 * smoothstep(0.35, 0.6, dr_noise(p * 0.13))); c *= mix(1.0, 0.92 + 0.16 * fine, near) * (0.88 + 0.24 * broad);
   // A second painting says where the ground is paved and where it is beach
   vec3 kd = texture(bumps, vPat).rgb; float paved = kd.r * (1.0 - grey) * (1.0 - g), sandy = kd.g * (1.0 - g) * (1.0 - grey) * (1.0 - paved); vec2 pr = vec2(p.x * 0.866 - p.y * 0.5, p.x * 0.5 + p.y * 0.866); float mx = smoothstep(0.35, 0.65, dr_noise(p * 0.31));
-  vec4 dg = mix(texture(detail, vec3(p / 2.6, 9.0)), texture(detail, vec3(pr / 3.7, 9.0)), mx), da = texture(detail, vec3(p / 2.4, 12.0)), ds = mix(texture(detail, vec3(p / 2.2, 11.0)), texture(detail, vec3(pr / 3.1, 11.0)), mx), de = texture(detail, vec3(p / 2.5, 13.0)), dp = texture(detail, vec3(p / 2.4, 17.0));
+  // Whichever is on top here decides how deep the ground goes and what colours it brings, both fading out where one kind gives way to another
+  float top = max(max(g, grey), max(paved, sandy)), earth = (1.0 - g) * (1.0 - grey) * (1.0 - paved) * (1.0 - sandy); int on = g >= top ? 9 : grey >= top ? 12 : paved >= top ? 17 : 11; if (earth > top) { on = 13; top = earth; } top = smoothstep(0.5, 0.8, top);
+  vec2 gx = dFdx(p), gy = dFdy(p); float close = (1.0 - smoothstep(14.0, 26.0, distance(eye, wPos))) * top; if (steps > 0.0 && close > 0.02) { vec3 V = normalize(eye - wPos); p += sink(p, on, V.xzy, sun.xzy, close); pr = vec2(p.x * 0.866 - p.y * 0.5, p.x * 0.5 + p.y * 0.866); }
+  #define LAY(t, q, s, l) textureGrad(t, vec3((q) / s, l), gx / s, gy / s)
+  vec4 dg = mix(LAY(detail, p, 2.6, 9.0), LAY(detail, pr, 3.7, 9.0), mx), da = LAY(detail, p, 2.4, 12.0), ds = mix(LAY(detail, p, 2.2, 11.0), LAY(detail, pr, 3.1, 11.0), mx), de = LAY(detail, p, 2.5, 13.0), dp = LAY(detail, p, 2.4, 17.0);
   vec4 dt = mix(mix(mix(mix(de, ds, sandy), dp, paved), da, grey), dg, g); vec2 nn = dt.xy * 2.0 - 1.0; c *= dt.a * 2.0;
-  // The colours of whichever is on top here, fading out where one kind of ground gives way to another
-  float top = max(max(g, grey), max(paved, sandy)), earth = (1.0 - g) * (1.0 - grey) * (1.0 - paved) * (1.0 - sandy); vec3 at = g >= top ? vec3(p / 2.6, 9.0) : grey >= top ? vec3(p / 2.4, 12.0) : paved >= top ? vec3(p / 2.4, 17.0) : vec3(p / 2.2, 11.0); if (earth > top) { at = vec3(p / 2.5, 13.0); top = earth; }
-  vec4 hu = texture(hues, at); hu *= smoothstep(0.5, 0.8, top); c = c * (1.0 - hu.a) + hu.rgb * hu.rgb;
-  put(lit(c, normalize(normalize(wNrm) + vec3(nn.x, 0.0, nn.y)), dt.b, 0.0, 0.0, 0.0), 1.0);
+  float size = tiles[on].x; vec4 hu = LAY(hues, p, size, float(on)) * top, tr = LAY(traits, p, size, float(on)); c = c * (1.0 - hu.a) + hu.rgb * hu.rgb; open = mix(1.0, tr.g, top * depths);
+  put(lit(c, normalize(normalize(wNrm) + vec3(nn.x, 0.0, nn.y)), dt.b, 0.0, tr.a * top * depths, 0.0), 1.0);
 }`,
   sea: `
 vec2 waves(vec2 p, float t) { vec2 d = vec2(0.0), q = p; float a = 1.0, f = 0.55; mat2 r = mat2(0.80, 0.60, -0.60, 0.80); for (int i = 0; i < 5; i++) { float ph = q.x * f + t * sqrt(f * 9.8) * 0.45 + sin(q.y * f * 0.6 + float(i)); d += a * vec2(cos(ph), 0.35 * cos(ph + q.y * f)); q = r * q; f *= 1.83; a *= 0.72; } return d; }
@@ -184,8 +225,9 @@ void main() {
   person: `
 void main() {
   vec4 t = texture(map, vPat); vec3 c = t.rgb * vCol.rgb * tint.rgb, n = normalize(wNrm); if (feel.w > 0.0) { vec3 k = texture(bumps, vPat).xyz * 2.0 - 1.0; k.y = -k.y; n = bumpy(n, vPat, vec3(k.xy * feel.w, k.z)); }
-  vec4 dt = texture(detail, vec3(vPat * 9.0, floor(extra.x + 0.5))); float rough = saturate(feel.x * (0.72 + 0.34 * dt.b)); vec3 glow = vec3(0.0);
+  vec4 dt = texture(detail, vec3(vPat * 9.0, floor(extra.x + 0.5))); float rough = saturate(feel.x * (0.72 + 0.34 * dt.b)); vec3 glow = vec3(0.0); fuzz = feel.w > 0.0 ? 0.55 : 0.0;
 #ifdef SKINTONE
+  fuzz = 0.0;
   float e = 1.0 - saturate(dot(normalize(eye - wPos), n)); glow = c * vec3(0.085, 0.030, 0.018) * (0.6 + e); rough = mix(rough, 0.36, e * e);
 #endif
   put(lit(c, n, rough, 0.0, 0.0, 0.0) + glow, tint.a);
@@ -252,7 +294,7 @@ void main() {
   o = vec4(c / w, 1.0);
 }`;
 
-export const QUALITY = [{ scale: 0.6, shadow: 1024, reach: [9, 34], soft: 0, samples: 0, bloom: 3, shafts: 0, mirror: 0, lens: 0 }, { scale: 0.8, shadow: 1536, reach: [11, 48], soft: 5, samples: 2, bloom: 4, shafts: 16, mirror: 0.5, lens: 20 }, { scale: 1, shadow: 2048, reach: [12, 60], soft: 9, samples: 4, bloom: 5, shafts: 32, mirror: 0.5, lens: 40 }];
+export const QUALITY = [{ scale: 0.6, shadow: 1024, reach: [9, 34], soft: 0, samples: 0, bloom: 3, shafts: 0, mirror: 0, lens: 0, steps: 0, town: 0 }, { scale: 0.8, shadow: 1536, reach: [11, 48], soft: 5, samples: 2, bloom: 4, shafts: 16, mirror: 0.5, lens: 20, steps: 8, town: 2 }, { scale: 1, shadow: 2048, reach: [12, 60], soft: 9, samples: 4, bloom: 5, shafts: 32, mirror: 0.5, lens: 40, steps: 14, town: 1 }];
 
 export class Renderer {
   constructor(canvas) {
@@ -260,9 +302,9 @@ export class Renderer {
     if (!gl) throw new Error('This browser has no WebGL 2.'); this.canvas = canvas;
     if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('This graphics card cannot draw in high dynamic range.');
     this.aniso = gl.getExtension('EXT_texture_filter_anisotropic'); this.slow = /SwiftShader|llvmpipe|Software/i.test(gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER));
-    const l = Math.hypot(...SUN); this.sun = SUN.map(x => x / l); this.meshes = new Map(); this.mats = []; this.images = new Map(); this.drawings = new Map(); this.quality = 2; this.zoom = 1; this.stats = {}; this.fx = { shafts: 1, wear: 1, mirror: 1, depth: 1, focus: 1, eye: null };      // strengths, so one effect can be turned down or off
+    const l = Math.hypot(...SUN); this.sun = SUN.map(x => x / l); this.meshes = new Map(); this.mats = []; this.images = new Map(); this.drawings = new Map(); this.quality = 2; this.zoom = 1; this.stats = {}; this.fx = { shafts: 1, wear: 1, relief: 1, town: 1, mirror: 1, depth: 1, focus: 1, eye: null };      // strengths, so one effect can be turned down or off
     // Programs compile side by side while the sky is painted
-    const tiles = `const vec2 tiles[${TILES.length}] = vec2[${TILES.length}](${TILES.map(t => `vec2(${t[0].toFixed(4)}, ${t[1].toFixed(4)})`)});`, make = (k, d = '') => { const defs = (SKINNED.has(k) ? '#define SKIN\n' : '') + (k === 'foliage' ? '#define SWAY\n#define LEAFY\n' : '') + d; return compile(gl, vertex(defs), V + 'precision highp sampler2DArray;\n' + defs + COMMON + tiles + FRAGMENTS[k], k); };
+    const make = (k, d = '') => { const defs = (SKINNED.has(k) ? '#define SKIN\n' : '') + (k === 'foliage' ? '#define SWAY\n#define LEAFY\n' : '') + d; return compile(gl, vertex(defs), V + 'precision highp sampler2DArray;\n' + defs + COMMON + FRAGMENTS[k], k); };
     this.pending = Object.fromEntries(LOOKS.map(k => [k, make(k)])); this.pending.skin = make('person', '#define SKINTONE\n');
     for (const [k, d] of [['cast', ''], ['castSkin', '#define SKIN\n'], ['castLeaf', '#define SWAY\n#define LEAFY\n']]) this.pending[k] = compile(gl, shadowVertex(d), shadowFragment(d), k);
     for (const [k, f] of [['back', SKYF], ['down', DOWN], ['up', UP], ['tone', TONE], ['shaft', SHAFT], ['beams', BEAMS], ['lens', LENS]]) this.pending[k] = compile(gl, FULL, f, k);
@@ -306,6 +348,12 @@ export class Renderer {
     if (bumps?.startsWith('#')) { m.bumps = gl.createTexture(); this.upload(m.bumps, this.drawings.get(+bumps.slice(1)), false, gl.CLAMP_TO_EDGE); }      // the ground's second painting: what kind of ground lies where
     else if (bumps) { m.bumps = this.images.get(bumps); m.feel[3] = v[14]; }
     m.clear = m.tint[3] < 0.999 || m.add || !m.write || look === 'soak';
+  }
+
+  /// Two sets of six small pictures of the surroundings: one being shown, one being painted.
+  surround() {
+    const gl = this.gl, side = 128, cube = () => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_CUBE_MAP, t); gl.texStorage2D(gl.TEXTURE_CUBE_MAP, 8, gl.RGBA16F, side, side); gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); return t; }, d = gl.createRenderbuffer(), f = gl.createFramebuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, d); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, side, side); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d); return { front: cube(), back: cube(), f, side, face: 0, at: null, seen: null };
   }
 
   // MARK: Every frame
@@ -365,7 +413,17 @@ export class Renderer {
         const [cx, cy, cz, r] = ball(i), dist = Math.hypot(cx - px, cy - ey, cz - pz) - r; if (cy + r < level || dist > 240 || cutoff.some(p => p[0] * cx + p[1] * cy + p[2] * cz + p[3] < -r)) continue;
         add(under, ints[o] * 262144 + part * 65536 + mat.id, mesh, part, mat, i, dist); } }
     const below = [...under.values()].sort((a, b) => a.dist - b.dist);
-    const groups = [...casts.map(m => [...m.values()].sort((a, b) => (a.mat.cast < b.mat.cast ? -1 : a.mat.cast > b.mat.cast ? 1 : 0))), front, clear, below]; let count = 0; for (const g of groups) for (const b of g) count += b.list.length;
+    // The town as polished things reflect it: six views from where the camera is, one a frame, without people or anything held. Each finished set replaces the last
+    const live = Q.town > 0 && this.fx.town > 0, P = this.probe ??= this.surround(), around = new Map(); let face = -1, fvp = null;
+    if (live && (this.turn = (this.turn ?? 0) + 1) % Q.town === 0) {
+      face = P.face; if (face === 0) P.at = [px, py, pz]; const [qx, qy, qz] = P.at, [F, up] = FACES[face], fr = cross(F, up), d = v => -(v[0] * qx + v[1] * qy + v[2] * qz), g = F.map(v => -v);
+      fvp = mul([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, (400 + 0.1) / (0.1 - 400), -1, 0, 0, 80 / (0.1 - 400), 0], [fr[0], up[0], g[0], 0, fr[1], up[1], g[1], 0, fr[2], up[2], g[2], 0, d(fr), d(up), d(g), 1]); const edges = frustum(fvp);
+      for (let i = 0; i < n; i++) { const o = i * 6, mesh = this.meshes.get(ints[o]), part = ints[o + 1], mat = this.mats[ints[o + 2]]; if (!mesh?.parts[part] || !mat || mat.clear || SKINNED.has(mat.look) || floats[i * 13 + 12] < 0.999) continue;
+        const [cx, cy, cz, r] = ball(i), dist = Math.hypot(cx - qx, cy - qy, cz - qz); if (dist - r > 130 || dist < 1.3 && r < 1.3 || r < (dist - r) * 0.02 || edges.some(p => p[0] * cx + p[1] * cy + p[2] * cz + p[3] < -r)) continue;
+        add(around, ints[o] * 262144 + part * 65536 + mat.id, mesh, part, mat, i, dist - r); }
+    }
+    const scenery = [...around.values()].sort((a, b) => a.dist - b.dist);
+    const groups = [...casts.map(m => [...m.values()].sort((a, b) => (a.mat.cast < b.mat.cast ? -1 : a.mat.cast > b.mat.cast ? 1 : 0))), front, clear, below, scenery]; let count = 0; for (const g of groups) for (const b of g) count += b.list.length;
     if (!this.inst || this.inst.length < count * 16) this.inst = new Float32Array(Math.max(4096, count * 2) * 16); const I = this.inst; let at = 0;
     for (const g of groups) for (const b of g) { b.at = at; for (const i of b.list) { const f = i * 13, o = at * 16; for (let c = 0; c < 13; c++) I[o + c] = floats[f + c]; I[o + 13] = ints[i * 6 + 4]; at++; } }
     gl.bindBuffer(gl.ARRAY_BUFFER, this.instances); gl.bufferData(gl.ARRAY_BUFFER, I.subarray(0, Math.max(16, at * 16)), gl.STREAM_DRAW);
@@ -381,11 +439,17 @@ export class Renderer {
     }
     gl.disable(gl.POLYGON_OFFSET_FILL);
 
-    tex(1, gl.TEXTURE_2D, this.sky); tex(2, gl.TEXTURE_2D, this.light); tex(3, gl.TEXTURE_2D_ARRAY, this.detail); tex(9, gl.TEXTURE_2D_ARRAY, this.hues); tex(4, gl.TEXTURE_2D_ARRAY, this.shadow); const half = m => mul([0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0.5, 0, 0.5, 0.5, 0.5, 1], m), c0 = half(boxes[0].m), c1 = half(boxes[1].m), ready = new Set(); let on = null, last = null, shot = { vp, y: py, cut: -1e9, kind: wet ? kind : 0 };
+    tex(1, gl.TEXTURE_2D, this.sky); tex(2, gl.TEXTURE_2D, this.light); tex(3, gl.TEXTURE_2D_ARRAY, this.detail); tex(9, gl.TEXTURE_2D_ARRAY, this.hues); tex(10, gl.TEXTURE_2D_ARRAY, this.traits); tex(11, gl.TEXTURE_2D, this.glossy); tex(4, gl.TEXTURE_2D_ARRAY, this.shadow); const half = m => mul([0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0.5, 0, 0.5, 0.5, 0.5, 1], m), c0 = half(boxes[0].m), c1 = half(boxes[1].m), ready = new Set(); let on = null, last = null, shot = { vp, y: py, cut: -1e9, kind: wet ? kind : 0 };
     const use = m => {
-      if (on !== m.prog) { on = m.prog; const { p, u } = this.prog[on]; gl.useProgram(p); if (!ready.has(on)) { ready.add(on); gl.uniformMatrix4fv(u.viewProj, false, shot.vp); gl.uniform1f(u.time, time); gl.uniform3f(u.eye, px, shot.y, pz); gl.uniform1f(u.cut, shot.cut); gl.uniform1f(u.hazy, this.fx.depth); gl.uniform4f(u.glassy, level, shot.kind, 1 / T.w, 1 / T.h); gl.uniform3f(u.sun, ...s); gl.uniformMatrix4fv(u.cast0, false, c0); gl.uniformMatrix4fv(u.cast1, false, c1); gl.uniform3f(u.reachOf, Q.reach[0], Q.reach[1] * 1.6, 0); gl.uniform1i(u.soft, Q.soft); gl.uniform1f(u.wear, this.fx.wear); for (const [k, i] of [['bones', 0], ['sky', 1], ['light', 2], ['detail', 3], ['shade', 4], ['map', 5], ['bumps', 6], ['mirror', 8], ['hues', 9]]) gl.uniform1i(u[k], i); } }
+      if (on !== m.prog) { on = m.prog; const { p, u } = this.prog[on]; gl.useProgram(p); if (!ready.has(on)) { ready.add(on); gl.uniformMatrix4fv(u.viewProj, false, shot.vp); gl.uniform1f(u.time, time); gl.uniform3f(u.eye, shot.x ?? px, shot.y, shot.z ?? pz); gl.uniform4f(u.centre, ...(P.seen ?? [0, 0, 0]), live && P.seen && !shot.blind ? this.fx.town : 0); gl.uniform1f(u.cut, shot.cut); gl.uniform1f(u.hazy, this.fx.depth); gl.uniform4f(u.glassy, level, shot.kind, 1 / T.w, 1 / T.h); gl.uniform3f(u.sun, ...s); gl.uniformMatrix4fv(u.cast0, false, c0); gl.uniformMatrix4fv(u.cast1, false, c1); gl.uniform3f(u.reachOf, Q.reach[0], Q.reach[1] * 1.6, 0); gl.uniform1i(u.soft, Q.soft); gl.uniform1f(u.wear, this.fx.wear); gl.uniform1f(u.depths, this.fx.relief); gl.uniform1f(u.steps, shot.cut < -1e8 && this.fx.relief > 0 ? Q.steps : 0); for (const [k, i] of [['bones', 0], ['sky', 1], ['light', 2], ['detail', 3], ['shade', 4], ['map', 5], ['bumps', 6], ['mirror', 8], ['hues', 9], ['traits', 10], ['glossy', 11], ['town', 12]]) gl.uniform1i(u[k], i); } }
       if (last !== m) { last = m; const u = this.prog[on].u; gl.uniform4f(u.tint, ...m.tint); gl.uniform4f(u.feel, ...m.feel); gl.uniform4f(u.extra, ...m.extra); if (u.map) tex(5, gl.TEXTURE_2D, m.map ?? this.white); if (u.bumps) tex(6, gl.TEXTURE_2D, m.bumps ?? this.flatN); m.both ? gl.disable(gl.CULL_FACE) : gl.enable(gl.CULL_FACE); }
     };
+    tex(12, gl.TEXTURE_CUBE_MAP, P.front);
+    if (face >= 0) {
+      const main = shot; shot = { vp: fvp, y: P.at[1], x: P.at[0], z: P.at[2], cut: -1e7, kind: 0, blind: true }; tex(8, gl.TEXTURE_2D, this.white); gl.bindFramebuffer(gl.FRAMEBUFFER, P.f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, P.back, 0); gl.viewport(0, 0, P.side, P.side); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      for (const b of scenery) { use(b.mat); go(b); } shot = main; ready.clear(); on = last = null;
+      if ((P.face = (face + 1) % 6) === 0) { [P.front, P.back] = [P.back, P.front]; P.seen = P.at; tex(12, gl.TEXTURE_CUBE_MAP, P.front); gl.generateMipmap(gl.TEXTURE_CUBE_MAP); }
+    }
     if (wet) { // mirrored, so every triangle winds the other way
       const main = shot; shot = { vp: mvp, y: 2 * level - py, cut: level - 0.03, kind: 0 }; tex(8, gl.TEXTURE_2D, this.white); gl.bindFramebuffer(gl.FRAMEBUFFER, T.mirror.f); gl.viewport(0, 0, T.mirror.w, T.mirror.h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.frontFace(gl.CW); for (const b of below) { use(b.mat); go(b); } gl.frontFace(gl.CCW); shot = main; ready.clear(); on = last = null;
@@ -413,6 +477,7 @@ export class Renderer {
     this.stats = { calls, tris: Math.round(tris), draws: n, size: `${T.w}x${T.h}` };
   }
 }
+const FACES = [[[1, 0, 0], [0, -1, 0]], [[-1, 0, 0], [0, -1, 0]], [[0, 1, 0], [0, 0, 1]], [[0, -1, 0], [0, 0, -1]], [[0, 0, 1], [0, -1, 0]], [[0, 0, -1], [0, -1, 0]]];      // where each side of a cube map looks, and its up
 const d3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], norm = a => { const l = Math.hypot(...a); return a.map(x => x / l); };
 function mul(a, b) { const o = new Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3]; return o; }
 function frustum(m) { const row = i => [m[i], m[4 + i], m[8 + i], m[12 + i]], w = row(3); return [[0, 1], [0, -1], [1, 1], [1, -1], [2, 1]].map(([i, s]) => { const r = row(i), p = w.map((v, k) => v + s * r[k]), l = Math.hypot(p[0], p[1], p[2]); return p.map(v => v / l); }); }

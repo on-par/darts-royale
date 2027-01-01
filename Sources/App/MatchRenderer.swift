@@ -101,7 +101,7 @@ final class MatchRenderer {
     // MARK: Foam
 
     private static func foam(_ f: Family) -> SCNNode {
-        let m = Mesh(), tip = RGB(0xFF7A2F)
+        let m = Mesh(), tip = RGB(0xFF7A2F); m.made([(tip, .foam)])
         /// A soft tip pointing down the barrel: a collar, a dome, and the dimple of a suction cup.
         func head(_ z: Float, _ r: Float, _ c: RGB, seg: Int) {
             m.at(float4x4(translation: V3(0, 0, z)) * float4x4(simd_quatf(angle: -.pi / 2, axis: V3(1, 0, 0)))) { m.lathe(.zero, [V2(r * 0.74, -r * 0.25), V2(r * 0.94, 0), V2(r, r * 0.5), V2(r * 0.9, r * 1.1), V2(r * 0.64, r * 1.5), V2(r * 0.34, r * 1.62), V2(0, r * 1.5)], c, seg: seg, smooth: true) }
@@ -306,7 +306,7 @@ final class MatchRenderer {
     private static func chestNode(_ k: ChestKind) -> SCNNode {
         let n = SCNNode(), base = Mesh(), lid = Mesh(), c = [RGB(0xE4572E), RGB(0x2D7DD2), RGB(0xFFC531)][k == .toy ? 0 : k == .supply ? 1 : 2], s: Float = k == .toy ? 1 : 1.45
         base.box(V3(0, 0.25 * s, 0), V3(1.0, 0.5, 0.66) * s, c, bevel: 0.05); base.box(V3(0, 0.25 * s, 0), V3(1.03, 0.09, 0.69) * s, RGB(0xF7F3EA), bevel: 0.02)
-        let gold = RGB(0xFFD166), steel = RGB(0xB9C2CC)
+        let gold = RGB(0xFFD166), steel = RGB(0xB9C2CC); base.made([(gold, .brass), (steel, .steel)]); lid.made([(gold, .brass)])
         for x in [-0.36, 0.36] as [Float] { base.box(V3(x * s, 0.25 * s, 0), V3(0.1, 0.52, 0.7) * s, gold, bevel: 0.02); for z in [-1, 1] as [Float] { for y in [0.1, 0.4] as [Float] { base.sphere(V3(x * s, y * s, z * 0.352 * s), V3(0.04, 0.04, 0.02) * s, steel, seg: 8, rings: 4) } } }
         for x in [-0.14, 0.14] as [Float] { base.box(V3(x * s, 0.25 * s, 0), V3(0.012, 0.44, 0.668) * s, c.scaled(0.62), bevel: 0) }       // gaps between the planks
         for x in [-1, 1] as [Float] { base.torus(V3(x * 0.515 * s, 0.33 * s, 0), R: 0.1 * s, r: 0.022 * s, axis: 0, from: .pi, to: 2 * .pi, steel, seg: 10, pipe: 6); for z in [-1, 1] as [Float] { base.box(V3(x * 0.43 * s, 0.025 * s, z * 0.26 * s), V3(0.12, 0.07, 0.1) * s, c.scaled(0.6), bevel: 0.015); base.box(V3(x * 0.49 * s, 0.25 * s, z * 0.32 * s), V3(0.05, 0.5, 0.05) * s, gold, bevel: 0.012) } }       // handles, feet and corner posts
@@ -337,7 +337,7 @@ final class MatchRenderer {
         }
     }
     private static func vending(_ p: V3, _ i: Int) -> SCNNode {
-        let m = Mesh(), c = [RGB(0xE63946), RGB(0x2D7DD2), RGB(0x2A9D8F)][i % 3]
+        let m = Mesh(), c = [RGB(0xE63946), RGB(0x2D7DD2), RGB(0x2A9D8F)][i % 3]; m.made([(c, .paint), (RGB(0x1D2733), .glass), (RGB(0xB9C2CC), .chrome)])
         m.box(V3(0, 1, 0), V3(1.05, 2, 0.8), c, bevel: 0.08); m.box(V3(-0.12, 1.2, -0.4), V3(0.66, 1.1, 0.04), RGB(0x1D2733), bevel: 0.02); m.box(V3(0, 0.35, -0.4), V3(0.7, 0.2, 0.05), RGB(0x15171B), bevel: 0.02)
         for r in 0..<4 { for k in 0..<4 { m.sphere(V3(-0.36 + Float(k) * 0.16, 0.8 + Float(r) * 0.26, -0.43), V3(0.1, 0.15, 0.05), [RGB(0xFFD166), RGB(0xFF7A2F), RGB(0x5FD068), RGB(0x35D0FF)][(r + k) % 4], seg: 10, rings: 6) }; m.box(V3(-0.12, 0.69 + Float(r) * 0.26, -0.425), V3(0.64, 0.016, 0.03), RGB(0xB9C2CC), bevel: 0.004) }       // snacks on their shelves
         let rim = c.scaled(0.72)

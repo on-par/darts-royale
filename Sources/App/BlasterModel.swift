@@ -45,6 +45,7 @@ enum BlasterModel {
     private static func make(_ b: Blaster, _ p: Paint) -> Parts {
         let body = Mesh(), slide = Mesh(), spin = Mesh(), glow = Mesh()
         let c1 = RGB(p.body), c2 = RGB(p.accent), t = RGB(p.trim), dark = RGB(0x23262E), foam = RGB(0xFF7A2F), steel = RGB(0xB9C2CC), white = RGB(0xF7F3EA), lite = t.scaled(1.5)
+        for m in [body, slide, spin] { m.made([(steel, .steel), (foam, .foam)]) }
         let quarter = Float.pi / 2
         var spinAt = V3.zero
         func wrap(_ m: Mesh, _ f: () -> Void) { if p.pattern > 0 { m.pattern = Float(19 + p.pattern); m.accent = Mesh.pack(c2) }; f(); m.pattern = 0; m.accent = 0 }

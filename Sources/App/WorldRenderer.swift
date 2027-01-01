@@ -98,13 +98,19 @@ final class WorldRenderer {
             float paved = kd.r * (1.0 - grey) * (1.0 - g), sandy = kd.g * (1.0 - g) * (1.0 - grey) * (1.0 - paved);
             constexpr sampler ds(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
             float2 pr = float2(p.x * 0.866 - p.y * 0.5, p.x * 0.5 + p.y * 0.866); float mx = smoothstep(0.35, 0.65, gr_noise(p * 0.31));
+            // Whichever is on top here decides how deep the ground goes and what colours it brings, both fading out where one kind gives way to another
+            float top = max(max(g, grey), max(paved, sandy)), earth = (1.0 - g) * (1.0 - grey) * (1.0 - paved) * (1.0 - sandy); int lay = g >= top ? 9 : grey >= top ? 12 : paved >= top ? 17 : 11; if (earth > top) { lay = 13; top = earth; } top = smoothstep(0.5, 0.8, top);
+            float size = lay == 9 ? 2.6 : lay == 11 ? 2.2 : lay == 13 ? 2.5 : 2.4, close = (1.0 - smoothstep(14.0, 26.0, length(_surface.position))) * top; float2 gx = dfdx(p) / size, gy = dfdy(p) / size;
+            \(Forge.depthTable)
+            if (steps > 0.0 && close > 0.02) { float3 Vo = normalize((scn_node.inverseModelViewTransform * float4(_surface.view, 0.0)).xyz), V = Vo.xzy; float2 q = p; float deep = deeps[lay] * 2.0 * close;
+                \(Forge.sink)
+                p = q; pr = float2(p.x * 0.866 - p.y * 0.5, p.x * 0.5 + p.y * 0.866); }
+            float4 tr = traits.sample(ds, p / size, lay, gradient2d(gx, gy)); _surface.ambientOcclusion *= mix(1.0, tr.g, top * depths); _surface.diffuse.rgb *= mix(1.0, tr.g, top * depths * 0.35);
             float4 dg = mix(detail.sample(ds, p / 2.6, 9), detail.sample(ds, pr / 3.7, 9), mx), da = detail.sample(ds, p / 2.4, 12), ds2 = mix(detail.sample(ds, p / 2.2, 11), detail.sample(ds, pr / 3.1, 11), mx), de = detail.sample(ds, p / 2.5, 13), dp = detail.sample(ds, p / 2.4, 17);
             float4 dt = mix(mix(mix(mix(de, ds2, sandy), dp, paved), da, grey), dg, g); float2 nn = (dt.xy * 2.0 - 1.0) * relief;
             _surface.normal = normalize(_surface.normal + (scn_node.modelViewTransform * float4(nn.x, 0.0, nn.y, 0.0)).xyz);
             _surface.diffuse.rgb *= dt.a * 2.0; _surface.roughness = dt.b;
-            // The colours of whichever is on top here, fading out where one kind of ground gives way to another
-            float top = max(max(g, grey), max(paved, sandy)), earth = (1.0 - g) * (1.0 - grey) * (1.0 - paved) * (1.0 - sandy); float3 at = g >= top ? float3(p / 2.6, 9.0) : grey >= top ? float3(p / 2.4, 12.0) : paved >= top ? float3(p / 2.4, 17.0) : float3(p / 2.2, 11.0); if (earth > top) { at = float3(p / 2.5, 13.0); top = earth; }
-            float4 hu = hues.sample(ds, at.xy, int(at.z)) * smoothstep(0.5, 0.8, top); _surface.diffuse.rgb = _surface.diffuse.rgb * (1.0 - hu.a) + hu.rgb * hu.rgb;
+            float4 hu = hues.sample(ds, p / size, lay, gradient2d(gx, gy)) * top; _surface.diffuse.rgb = _surface.diffuse.rgb * (1.0 - hu.a) + hu.rgb * hu.rgb;
         }
         """]
         let node = SCNNode(geometry: m.geometry(mat)); node.castsShadow = false

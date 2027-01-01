@@ -1,5 +1,6 @@
 // Port of Forge.metal: a scattering sky with raymarched clouds, made once on the graphics card, and the tiling surface maps, which come from Forge.metal itself (surfaces.js).
-import { SURFACES } from './surfaces.js';
+import { SURFACES, RANGES } from './surfaces.js';
+export { RANGES };
 
 export const METAL = `
 #define float2 vec2
@@ -20,6 +21,7 @@ const MATERIALS = HEAD + SURFACES + `
 uniform int layer, hues; uniform float side; out vec4 o;
 void main() {
   float e = 1.0 / side; vec2 uv = gl_FragCoord.xy * e;
+  if (hues == 2) { o = traitsAt(layer, uv); return; }      // height, occlusion, bare metal and glaze, at half the size
   if (hues == 1) { vec4 s = vec4(0.0); for (int k = 0; k < 4; k++) s += surfaceAt(layer, (floor(gl_FragCoord.xy) + 0.25 + 0.5 * vec2(k & 1, k >> 1)) * e).over; s *= 0.25; o = vec4(sqrt(s.rgb), s.a); return; }      // the surface's own colours, at half the size
   Surf c = surfaceAt(layer, uv);
   float dx = surfaceAt(layer, fract(uv + vec2(e, 0.0))).h - surfaceAt(layer, fract(uv - vec2(e, 0.0) + 1.0)).h, dy = surfaceAt(layer, fract(uv + vec2(0.0, e))).h - surfaceAt(layer, fract(uv - vec2(0.0, e) + 1.0)).h;
@@ -27,6 +29,9 @@ void main() {
   o = vec4(n.xy * 0.5 + 0.5, saturate(c.r), saturate(c.lum * 0.5));
 }`;
 export const TILES = [[1.5, 1.5], [1.6, 1.4545], [2, 1.4545], [2, 1.6], [2, 1.6], [2.5, 2.5], [3, 3], [1.6, 1.6], [0.35, 0.35], [2.6, 2.6], [1.1, 1.1], [2.2, 2.2], [2.4, 2.4], [2.5, 2.5], [0.14, 0.14], [0.4, 0.4], [3.7, 3.7], [2.4, 2.4], [0.9, 1.8], [1.2, 1.2], [2.4, 1.6], [0.06, 0.06], [0.048, 0.048]];
+
+/// Levels of the glossy sky: level 0 is a mirror and this one is fully rough.
+export const GLOSSES = 5;
 
 const NOISE = HEAD + `
 uniform float slice; out vec4 o;
@@ -99,6 +104,21 @@ void main() {
   o = vec4(s / w, 1.0);
 }`;
 
+/// What a surface of each roughness sees of the sky, one roughness to a level: the sky gathered over the spread of a GGX highlight, with sunlit ground below the horizon.
+const GLOSSY = HEAD + `
+uniform sampler2D sky; uniform vec2 size; uniform float rough; out vec4 o;
+void main() {
+  vec2 px = gl_FragCoord.xy; float az = px.x / size.x * 6.28318, el = (0.5 - px.y / size.y) * 3.14159, a = max(rough * rough, 0.002), w = 0.0; vec3 n = vec3(cos(el) * sin(az), sin(el), -cos(el) * cos(az)), s = vec3(0.0);
+  vec3 t = normalize(cross(abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), n)), b = cross(n, t); int count = rough > 0.0 ? 96 : 1;
+  for (int i = 0; i < count; i++) {
+    float u = (float(i) + 0.5) / float(count), p = float(i) * 2.39996; if (rough == 0.0) u = 0.0;
+    float c = sqrt((1.0 - u) / (1.0 + (a * a - 1.0) * u)), r = sqrt(max(0.0, 1.0 - c * c)); vec3 h = t * (cos(p) * r) + b * (sin(p) * r) + n * c, d = 2.0 * c * h - n; float k = dot(d, n); if (k <= 0.0) continue;
+    float q = c * c * (a * a - 1.0) + 1.0, pdf = a * a / (3.14159 * q * q) * 0.25, lod = rough == 0.0 ? 1.0 : max(0.5 * log2(float(textureSize(sky, 0).x * textureSize(sky, 0).y) / (12.566 * float(count) * pdf)) + 1.0, 1.0);
+    vec3 v = min(textureLod(sky, vec2(fract(atan(d.x, -d.z) / 6.28318), 0.5 - asin(clamp(d.y, -1.0, 1.0)) / 3.14159), min(lod, 6.0)).rgb, vec3(6.0)); s += mix(v, vec3(0.50, 0.49, 0.38), smoothstep(-0.02, -0.22, d.y)) * k; w += k;
+  }
+  o = vec4(s / max(w, 1e-4), 1.0);
+}`;
+
 export function compile(gl, vs, fs, name = '') {
   const p = gl.createProgram();
   for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); gl.attachShader(p, h); h.src = s; (p.parts ??= []).push(h); }
@@ -116,14 +136,14 @@ export function finish(gl, c) {
 
 export function forge(gl, sun, small) {
   const fbo = gl.createFramebuffer(), vao = gl.createVertexArray(); gl.bindVertexArray(vao); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
-  const started = [compile(gl, VERT, MATERIALS, 'materials'), compile(gl, VERT, NOISE, 'noise'), compile(gl, VERT, SKY, 'sky'), compile(gl, VERT, IRRADIANCE, 'irradiance')], [mat, noi, sk, irr] = started.map(c => finish(gl, c));
+  const started = [compile(gl, VERT, MATERIALS, 'materials'), compile(gl, VERT, NOISE, 'noise'), compile(gl, VERT, SKY, 'sky'), compile(gl, VERT, IRRADIANCE, 'irradiance'), compile(gl, VERT, GLOSSY, 'glossy')], [mat, noi, sk, irr, glo] = started.map(c => finish(gl, c));
   const tri = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
   // Surfaces: normals, roughness and lightness, then at half the size the colours each brings of its own
   const side = small ? 512 : 1024, aniso = gl.getExtension('EXT_texture_filter_anisotropic'); gl.useProgram(mat.p);
   const maps = (px, hues) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(px) + 1, gl.RGBA8, px, px, TILES.length); gl.viewport(0, 0, px, px); gl.uniform1f(mat.u.side, px); gl.uniform1i(mat.u.hues, hues);
     for (let i = 0; i < TILES.length; i++) { gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, t, 0, i); gl.uniform1i(mat.u.layer, i); tri(); gl.flush(); }
     gl.generateMipmap(gl.TEXTURE_2D_ARRAY); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4); return t; };
-  const detail = maps(side, 0), hues = maps(side / 2, 1);
+  const detail = maps(side, 0), hues = maps(side / 2, 1), traits = maps(side / 2, 2);
   // Cloud noise
   const noise = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_3D, noise); gl.texStorage3D(gl.TEXTURE_3D, 1, gl.R8, 64, 64, 64);
   gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.viewport(0, 0, 64, 64); gl.useProgram(noi.p);
@@ -135,6 +155,8 @@ export function forge(gl, sun, small) {
   gl.enable(gl.SCISSOR_TEST); for (let i = 0; i < 8; i++) { gl.scissor(0, i * H / 8, W, H / 8); tri(); gl.flush(); } gl.disable(gl.SCISSOR_TEST);
   gl.bindTexture(gl.TEXTURE_2D, sky); gl.generateMipmap(gl.TEXTURE_2D);
   const light = panorama(32, 16, 1); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, light, 0); gl.useProgram(irr.p); gl.bindTexture(gl.TEXTURE_2D, sky); gl.uniform1i(irr.u.sky, 0); gl.uniform2f(irr.u.size, 32, 16); gl.viewport(0, 0, 32, 16); tri();
-  gl.deleteTexture(noise); gl.deleteFramebuffer(fbo); for (const p of [mat, noi, sk, irr]) gl.deleteProgram(p.p);
-  return { detail, hues, sky, light };
+  const glossy = panorama(512, 256, GLOSSES + 1); gl.useProgram(glo.p); gl.bindTexture(gl.TEXTURE_2D, sky); gl.uniform1i(glo.u.sky, 0);
+  for (let i = 0; i <= GLOSSES; i++) { const w = 512 >> i, h = 256 >> i; gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, glossy, i); gl.viewport(0, 0, w, h); gl.uniform2f(glo.u.size, w, h); gl.uniform1f(glo.u.rough, i / GLOSSES); tri(); gl.flush(); }
+  gl.deleteTexture(noise); gl.deleteFramebuffer(fbo); for (const p of [mat, noi, sk, irr, glo]) gl.deleteProgram(p.p);
+  return { detail, hues, traits, sky, light, glossy };
 }

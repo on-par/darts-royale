@@ -26,12 +26,16 @@ SceneKit draws the objects, materials and shadow maps into an HDR image and a de
 
 - **Sky:** light scattering through the atmosphere plus raymarched clouds, stored as an HDR panorama. It is also the light source for every material and reflection.
 - **Surfaces:** 22 tiling surfaces and one of wear. Plaster, clapboard siding, brick, planks, shingles, glazed tiles, concrete, corrugated sheet, cloth, grass, leaves, sand, asphalt, earth, moulded plastic, brushed metal, paving setts, bark, roof gravel, dressed stone, grip stipple and ribbing. The mesh's pattern id picks the surface (`Pattern` in `WorldMap.swift`).
-- **Two maps for each.** The first holds a normal map, roughness and lightness. The second, at half the size, holds the colours a surface brings of its own, whatever the object's colour: mortar between bricks, bare wood where paint has chipped, rust round a screw, moss under a shingle, weeds between setts.
+- **Three maps for each.** The first holds a normal map, roughness and lightness. The second, at half the size, holds the colours a surface brings of its own, whatever the object's colour: mortar between bricks, bare wood where paint has chipped, rust round a screw, moss under a shingle, weeds between setts.
+- **The third map** is also at half size. It holds height, how open each point is to the sky, where the surface is bare metal, and where it is glazed or oily. It gives joints their shade, steel sheet its shine between patches of rust, and tiles their clear coat.
+- **Relief:** brick, paving, stone and other deep surfaces use the height to shift what you see with the angle you see it from, so joints look sunk. It fades out between 14 and 26 m. High takes 14 steps per pixel, Balanced 8, Battery none. iOS picks the number at launch, so a change of setting needs a restart. Depths are drawn about twice as deep as they measure, because true depths do not read at play distance.
+- **Parts of one object** can be different materials: paint, glass, chrome, steel, brass, rubber and foam (`Stuff` in `Mesh.swift`). Each sets its own roughness, metalness and clear coat. Paint, chrome and glass carry a fifth of the usual wear, because at full strength it looks like camouflage.
+- **Reflections of the town (browser only):** a small cube picture of the surroundings follows the camera. One face is repainted each frame on High and every second frame on Balanced. Battery has none. People and held things are not in it. Rougher surfaces read a blurrier copy.
 - **Written once.** The surfaces are in `Forge.metal` between `SURFACES-BEGIN` and `SURFACES-END`, in what Metal and GLSL share. `web/tools/surfaces.mjs` copies that part into the browser version at build time. Change a surface there and both versions change.
-- **Size:** 1024 pixels a side, 512 on Battery and, in a browser, on phones and slow computers. That is about 160 MB of graphics memory, or 40 MB at the smaller size. It was 95 MB on iOS and 24 MB in a browser. This is **not measured on a phone**.
+- **Size:** 1024 pixels a side, 512 on Battery and, in a browser, on phones and slow computers. That is about 190 MB of graphics memory, or 48 MB at the smaller size. These are calculated, **not measured on a phone**.
 - **Wear:** one more map of scuffs, smears and grime, laid over every other surface at an angle to its pattern so the two never line up. It makes no surface perfectly clean. Smears and grime raise roughness, most on glossy surfaces. Scuffs bend the normal, most on what shines. Grime darkens colour, and on metal it also lowers metalness, because tarnished metal is no longer bare metal. Leaves and glass are left out.
 - **Weather:** anything that stands outdoors also varies in lightness over a few metres, which hides the repeat of its map, and upright faces carry faint runs where rain comes down them. Things you hold are left out.
-- `-wear 0` (iOS) or `gl.fx.wear = 0` (web) turns wear and weather off for comparison.
+- `-wear 0` (iOS) or `gl.fx.wear = 0` (web) turns wear and weather off for comparison. `-relief 0` or `gl.fx.relief = 0` turns off the third map and relief. `gl.fx.town = 0` turns off reflections of the town.
 
 **The ground** is one mesh with two paintings. The first is its colour. The second (`paintGround(kinds: true)`) says where it is paved and where it is beach. The shader lays grass, asphalt and earth by the first painting's colour, and setts and sand by the second.
 
@@ -87,7 +91,7 @@ SceneKit cannot output motion per vertex. Anything that moves is listed as a `Mo
 
 | Setting | Scene resolution | Leaves out |
 |---|---|---|
-| Battery | 45–67% | Occlusion, contact shadows, motion blur, screen reflections, light rays, mirror image, depth of field |
+| Battery | 45–67% | Relief, reflections of the town, occlusion, contact shadows, motion blur, screen reflections, light rays, mirror image, depth of field |
 | Balanced | 50–77% | Screen reflections, light rays, mirror image |
 | High | 50–87% | Nothing |
 
@@ -96,7 +100,7 @@ Motion blur eases off while aiming. It is off with **Reduce motion**, and has it
 ## Known limits
 
 - The first match after an install can stutter while shaders compile.
-- Only the sea and the camp pond mirror their surroundings. Other water (the pool, the fountain) and other surfaces reflect the sky, not nearby objects.
+- Only the sea and the camp pond mirror their surroundings. On iOS, other water (the pool, the fountain) and other surfaces reflect the sky, not nearby objects. In the browser they also reflect the town, from one small picture, so reflections are approximate in place and blurred.
 - The mirror image draws the scene again (on iOS a third time, on High). That cost is **not measured on a phone**. The browser version has it on Balanced and High.
 - See-through things, such as the Soak wall, have no motion or depth of their own.
 - Light rays cost a second drawing of the scene on iOS. That cost is **not measured on a phone**, which is why only High has them. The browser version has them on Balanced and High.
